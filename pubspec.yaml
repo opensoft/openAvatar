@@ -1,0 +1,75 @@
+# Avatar Client Lab — pub-workspace ROOT (locked stack: pub workspaces + thin melos).
+#
+# This root owns the workspace membership and the shared analyzer/lints
+# resolution ONLY. All real code lives in the six member packages. The three
+# PURE packages (avc_contracts, avc_session, avc_adapters_fixture) declare no
+# Flutter dependency; the three FLUTTER packages (avatar_view, ui_kit, app) do.
+#
+# The pure/Flutter split is enforced by:
+#   - packages/avc_contracts/tool/import_split_check.dart  (T005 static guard)
+#   - packages/avc_contracts/tool/determinism_guard.dart   (T006 forbidden-API)
+# both wired into `melos run ci` (grows in T100).
+name: avatar_client_lab
+publish_to: none
+
+environment:
+  # Dart 3.12 (Flutter 3.44.4 stable → Dart 3.12.2), FVM-pinned in .fvmrc.
+  sdk: ^3.12.0
+
+# Dart pub workspace — the six member packages resolve together against one
+# shared lockfile (root pubspec.lock is committed for reproducibility).
+workspace:
+  - packages/avc_contracts
+  - packages/avc_session
+  - packages/avc_adapters_fixture
+  - packages/avatar_view
+  - packages/ui_kit
+  - packages/app
+
+# Shared dev tooling available workspace-wide (single resolution / package_config):
+#   - lints        → package:lints/recommended.yaml in analysis_options.yaml
+#   - melos        → the thin monorepo runner
+dev_dependencies:
+  lints: ^5.0.0
+  melos: ^8.0.0
+
+# --- melos config (EXECUTION SOURCE) --------------------------------------
+# Melos 8 + Dart pub workspaces reads its script config from THIS `melos:` block
+# in the workspace-root pubspec.yaml (a standalone melos.yaml is not executed by
+# melos 8 when a pub workspace is present). `melos.yaml` carries the same thin
+# declaration for T003/T008 and human reference — KEEP THE TWO IN SYNC; this
+# block is what `melos run …` actually executes. Grows to the nine gates in T100.
+melos:
+  scripts:
+    analyze:
+      description: Static analysis across the whole workspace (zero-issue gate).
+      run: dart analyze --fatal-infos --fatal-warnings .
+
+    test:
+      # Plain `run:` (no packageFilters) so `melos run test` never triggers the
+      # interactive package selector — which crashes in a non-TTY / CI shell.
+      # `--no-flutter` scopes to exactly the three PURE (non-Flutter) packages.
+      description: Run the pure-package unit tests headlessly (dart test).
+      run: melos exec --no-flutter --fail-fast --concurrency 1 -- dart test
+
+    guard-import-split:
+      description: >
+        T005 pure/Flutter import-split guard — fails if any PURE package imports
+        package:flutter.
+      run: dart run packages/avc_contracts/tool/import_split_check.dart
+
+    guard-determinism:
+      description: >
+        T006 forbidden-API determinism guard — fails if any PURE package uses
+        DateTime.now, Random, or socket/network dart:io in its runtime surface.
+      run: dart run packages/avc_contracts/tool/determinism_guard.dart
+
+    ci:
+      description: >
+        Offline gate aggregate (Phase 1 scaffold; finalized to the nine gates in
+        T100). Runs analyze + import-split guard + determinism guard + pure tests.
+      steps:
+        - analyze
+        - guard-import-split
+        - guard-determinism
+        - test

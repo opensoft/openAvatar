@@ -1,0 +1,30 @@
+# Avatar Client Lab — app-local gitignore.
+#
+# Reproducibility rule: the workspace-root pubspec.lock IS committed (it is the
+# single lockfile for the whole pub workspace). Do NOT ignore it. Member
+# packages do not get their own lockfile under pub workspaces.
+
+# Dart/Flutter build output + tooling caches
+.dart_tool/
+build/
+.packages
+.pub/
+.pub-cache/
+coverage/
+doc/api/
+
+# FVM — the SDK cache/symlink is machine-local; the pin (.fvmrc) IS committed.
+.fvm/
+
+# Flutter ephemeral (generated if/when a runnable Flutter app dir is added)
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/generated_plugin_registrant.dart
+
+# Melos local state
+.melos_tool/
+
+# IDE / editor
+*.iml
+.idea/
+.vscode/

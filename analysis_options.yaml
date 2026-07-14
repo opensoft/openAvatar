@@ -1,0 +1,41 @@
+# Workspace-wide analyzer config for the Avatar Client Lab (applies to all six
+# packages via `dart analyze .` from the app root / `melos run analyze`).
+#
+# PURE/FLUTTER IMPORT SPLIT (T005): the analyzer cannot, on its own, express
+# "this specific package must not import package:flutter" — no core lint bans an
+# import by package for a subset of the workspace. So the split is enforced by a
+# standalone static guard, `packages/avc_contracts/tool/import_split_check.dart`,
+# which FAILS if any PURE package (avc_contracts, avc_session,
+# avc_adapters_fixture) imports package:flutter. That guard runs via
+# `melos run guard-import-split` and inside `melos run ci`, and becomes a
+# first-class static-guard CI step in T100/T101. This analyzer config carries the
+# lint baseline; the guard carries the split law. (Companion determinism law:
+# packages/avc_contracts/tool/determinism_guard.dart, T006.)
+
+include: package:lints/recommended.yaml
+
+analyzer:
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
+  errors:
+    # Unresolved imports/URIs are hard errors — this is the analyzer half of the
+    # import-split substrate: a stray package:flutter import in a pure package
+    # that never declared Flutter would fail to resolve here, and the standalone
+    # guard fails it explicitly with a clear message regardless.
+    uri_does_not_exist: error
+    unused_import: error
+  exclude:
+    - "**/*.g.dart"
+    - "**/*.freezed.dart"
+    - "**/.dart_tool/**"
+    - "**/build/**"
+
+linter:
+  rules:
+    # Keep the pure packages honest and readable; a lean set on top of the
+    # recommended baseline. Grows with the codebase.
+    - avoid_print
+    - prefer_final_locals
+    - unawaited_futures

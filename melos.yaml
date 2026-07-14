@@ -1,0 +1,48 @@
+# Thin melos runner for the Avatar Client Lab monorepo.
+#
+# Packages are discovered from the pub workspace (root pubspec.yaml `workspace:`).
+# Scripts here are the OFFLINE developer/CI entry points. The `ci` script is a
+# scaffold that aggregates only what exists after Phase 1 Setup — analyze +
+# import-split guard + determinism guard + pure-package tests. It GROWS into the
+# full nine-gate offline suite in T100 (do not add gates here until they exist).
+#
+# EXECUTION NOTE: on the bench toolchain (melos 8 + Dart pub workspaces), melos
+# executes the IDENTICAL `melos:` block in the workspace-root pubspec.yaml, not
+# this file — this melos.yaml is the thin declared source-of-truth (T003/T008)
+# and human reference. KEEP THE TWO IN SYNC; edit both when the scripts change
+# (e.g. when T100 finalizes `ci`).
+name: avatar_client_lab
+
+scripts:
+  analyze:
+    description: Static analysis across the whole workspace (zero-issue gate).
+    run: dart analyze --fatal-infos --fatal-warnings .
+
+  test:
+    # Plain `run:` (no packageFilters) so `melos run test` never triggers the
+    # interactive package selector — which crashes in a non-TTY / CI shell.
+    # `--no-flutter` scopes to exactly the three PURE (non-Flutter) packages.
+    description: Run the pure-package unit tests headlessly (dart test).
+    run: melos exec --no-flutter --fail-fast --concurrency 1 -- dart test
+
+  guard-import-split:
+    description: >
+      T005 pure/Flutter import-split guard — fails if any PURE package
+      (avc_contracts, avc_session, avc_adapters_fixture) imports package:flutter.
+    run: dart run packages/avc_contracts/tool/import_split_check.dart
+
+  guard-determinism:
+    description: >
+      T006 forbidden-API determinism guard — fails if any PURE package uses
+      DateTime.now, Random, or socket/network dart:io in its runtime surface.
+    run: dart run packages/avc_contracts/tool/determinism_guard.dart
+
+  ci:
+    description: >
+      Offline gate aggregate (Phase 1 scaffold; finalized to the nine gates in
+      T100). Runs analyze + import-split guard + determinism guard + pure tests.
+    steps:
+      - analyze
+      - guard-import-split
+      - guard-determinism
+      - test

@@ -1,0 +1,17 @@
+# ui_kit — FLUTTER. Governed-action cards, effect-bound confirmation, the
+# untrusted-content sanitizer, and the accessibility primitives.
+name: ui_kit
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.12.0
+  flutter: ^3.44.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

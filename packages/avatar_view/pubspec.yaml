@@ -1,0 +1,17 @@
+# avatar_view — FLUTTER. The replaceable AvatarView seam + LightweightPortrait
+# and TextOnly renderers. Presentation only; owns no clock, sees no kernel state.
+name: avatar_view
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.12.0
+  flutter: ^3.44.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

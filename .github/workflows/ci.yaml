@@ -1,0 +1,122 @@
+# =============================================================================
+# Avatar Client Lab — CI gate-matrix TEMPLATE (source of truth).  [T007]
+# =============================================================================
+# GitHub Actions discovers workflows ONLY at the codexFactory REPO ROOT
+# `.github/workflows/`, so this app-nested file never triggers on its own. At
+# integration a thin repo-root CALLER (finalized in T101) runs `melos run ci`
+# against `apps/avatar-client-lab/`; this template is the matrix contract that
+# caller mirrors. Until then it is documentation-as-template (valid YAML,
+# non-triggering).
+#
+# LOCKED LAW encoded here:
+#   * OFFLINE (SC-003): every matrix job declares `offline: true` — the nine
+#     gates make ZERO network calls. Package resolution uses a warm, pinned
+#     cache with `--offline`; the gate steps themselves never touch the network.
+#   * PLATFORM SPLIT (locked decisions 4 + 5): Linux / Windows / headless-Chrome
+#     web. Authoritative pixel GOLDENS run on the LINUX job ONLY (bundled pinned
+#     font + version-pinned SDK). Windows + web run every test EXCEPT pixel
+#     goldens; web is a headless-Chrome smoke. Accessibility is gating on Windows
+#     desktop; canvas web carries a WCAG exception register with no AA claim.
+#   * A golden flake is always a determinism bug to FIX, never a tolerance to
+#     widen (the renderer owns no clock; phase is injected).
+#
+# The concrete gate steps below GROW into the full nine-gate suite in T100/T101;
+# today they exercise the Phase-1 static/determinism substrate that exists.
+# =============================================================================
+
+name: avatar-client-lab-ci-template
+
+on:
+  # Invoked by the repo-root caller workflow at integration (T101).
+  workflow_call: {}
+  # Manual dry-run of the template (never on push — the caller owns triggers).
+  workflow_dispatch: {}
+
+defaults:
+  run:
+    working-directory: apps/avatar-client-lab
+
+env:
+  # Offline law: pub resolution is offline against a warm, pinned cache.
+  PUB_OFFLINE: "true"
+  # The FVM-pinned SDK (must match .fvmrc + the golden job's version pin).
+  FLUTTER_VERSION: "3.44.4"
+
+jobs:
+  gates:
+    name: ${{ matrix.platform }} gates (offline)
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux — the authoritative pixel-golden job (gate iv) + full suite.
+          - platform: linux
+            runner: ubuntu-latest
+            offline: true
+            run_goldens: true
+            test_platform: vm
+          # Windows — accessibility-qualified desktop (gate v); every test
+          # EXCEPT pixel goldens.
+          - platform: windows
+            runner: windows-latest
+            offline: true
+            run_goldens: false
+            test_platform: vm
+          # Web — headless-Chrome smoke; every test EXCEPT pixel goldens; no AA
+          # claim (documented WCAG exception register).
+          - platform: web
+            runner: ubuntu-latest
+            offline: true
+            run_goldens: false
+            test_platform: chrome
+    env:
+      # Every job declares offline: true (mirrors the matrix flag into the env
+      # so gate steps can assert the offline law).
+      OFFLINE: ${{ matrix.offline }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Assert offline job
+        run: |
+          echo "platform=${{ matrix.platform }} offline=${{ matrix.offline }} goldens=${{ matrix.run_goldens }}"
+          test "${{ matrix.offline }}" = "true"
+
+      # Provision the FVM-pinned SDK (3.44.4) from the runner's warm cache — no
+      # network fetch. Finalized in T101 (the caller pins the exact SDK + font).
+      - name: Provision pinned Flutter/Dart SDK (${{ env.FLUTTER_VERSION }})
+        run: echo "SDK provisioning is finalized by the repo-root caller (T101)."
+
+      - name: Resolve workspace (offline)
+        run: dart pub get --offline
+
+      # Static guards — platform-agnostic + offline, run on ALL three platforms
+      # (import-split T005, determinism T006, enum-drift gen_contracts --check
+      # T017 once it lands). Wired via melos (T100).
+      - name: Static guards (import-split + determinism)
+        run: |
+          dart run packages/avc_contracts/tool/import_split_check.dart
+          dart run packages/avc_contracts/tool/determinism_guard.dart
+
+      # Gate aggregate — analyze + guards + pure-package tests today; grows to
+      # gates i–iii, vi–ix in T100. Offline on all platforms.
+      - name: Gates — melos run ci (offline)
+        run: dart run melos run ci
+
+      # Gate iv — authoritative pixel goldens: LINUX ONLY. A flake here is a
+      # determinism bug to fix; never widen tolerance.
+      - name: Gate iv — pixel goldens (Linux only)
+        if: ${{ matrix.run_goldens }}
+        run: echo "Run authoritative goldens here (finalized T044/T101, Linux only)."
+
+      # Gate v — accessibility: gating on Windows desktop; web = headless-Chrome
+      # smoke with AA-bearing capabilities exempt (no web AA claim).
+      - name: Gate v — accessibility (Windows gating; web smoke, no AA claim)
+        if: ${{ matrix.platform != 'linux' }}
+        run: echo "a11y gate — qualified on Windows desktop; web smoke only (T087/T101)."
+
+      # Web smoke — headless-Chrome, every test except pixel goldens.
+      - name: Web headless-Chrome smoke
+        if: ${{ matrix.platform == 'web' }}
+        run: echo "flutter test --platform chrome (headless) — finalized T101."

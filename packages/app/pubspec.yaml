@@ -1,0 +1,21 @@
+# app — FLUTTER. The AdaptiveAvatarShell, AuthorityStatusStrip, the thin Riverpod
+# Notifier over the pure core, go_router wiring, the production entrypoint
+# (main.dart) and the XF_LAB-compiled-out dev harness (main_lab.dart).
+#
+# Locked-stack runtime deps (Riverpod 2, go_router) are added in the phases that
+# introduce them (US1+); Phase 1 keeps this package a minimal Flutter skeleton.
+name: app
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.12.0
+  flutter: ^3.44.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
