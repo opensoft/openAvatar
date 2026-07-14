@@ -1,0 +1,18 @@
+# dart test configuration for avc_contracts.
+#
+# Declares the tags used by the Workiva-spike replay harness (T009) so the two
+# halves can be run/selected independently and without an "undeclared tag"
+# warning:
+#
+#   * gate-i-lane1 — the eight index.yaml schema-conformance classes; goes green
+#                    with T010 (schema_validator.dart) + T019 (schema runner).
+#   * gate-ii      — the release_pin_cases content-addressed pin descriptors;
+#                    goes green only with T016 (verify_pin.dart, gate ii).
+#
+# Selection examples (from packages/avc_contracts):
+#   dart test -t gate-i-lane1        # only the schema-conformance lane
+#   dart test -t gate-ii             # only the content-addressed pin lane
+#   dart test -x gate-ii             # everything except the pin lane
+tags:
+  gate-i-lane1:
+  gate-ii:

@@ -11,3 +11,31 @@ environment:
 dev_dependencies:
   lints: ^5.0.0
   test: ^1.25.0
+  # Exact-pinned (bench law): the Workiva-spike replay harness (T009) and the
+  # single fixture loader (T024) parse the vendored conformance suite / pin
+  # descriptors from YAML. Pure Dart, deterministic, no forbidden APIs — safe in
+  # a pure package. Already the resolved transitive version in the shared root
+  # lockfile, so promoting it to a direct dep does not move the lock.
+  yaml: 3.1.3
+  # Exact-pinned (bench law): sync_contracts.dart (T011) computes the per-file
+  # SHA-256 digests it bakes into contract_pin.yaml. crypto is pure Dart,
+  # deterministic, uses no forbidden non-deterministic API, and is already the
+  # resolved transitive version in the shared root lockfile, so promoting it to
+  # a direct dev dep does not move the lock. Dev-only: sync_contracts is a
+  # dev/sync-time tool (the sole reader of a local openxFactory checkout); CI's
+  # verify_pin recomputes digests separately (T016) and never runs at sync time.
+  crypto: 3.0.7
+  # Exact-pinned (bench law): the draft-2020-12 schema validator (locked
+  # decision 1 / T010). Workiva `json_schema` provides true JSON Schema draft
+  # 2020-12 evaluation (SchemaVersion.draft2020_12). gate (i) Lane 1's runner
+  # (tool/schema_conformance.dart, T019) and the tool/schema_validator.dart
+  # wrapper drive it entirely OFFLINE: JsonSchema.create is synchronous and is
+  # given an in-memory RefProvider.sync that resolves every cross-file $ref from
+  # the vendored sibling schemas — no URL fetch, no network. Dev-only: only the
+  # tool/ validators + tests use it; the lib/ runtime surface never imports it.
+  # LICENSE NOTE (spike verdict, locked decision 1 review): the actual upstream
+  # license is the Boost Software License 1.0 (+ embedded MIT from the
+  # JSON-Schema-Test-Suite), NOT Apache-2.0 as the task/decision text stated —
+  # both are permissive, OSI-approved, non-copyleft, so the license review
+  # passes on substance; the Apache-2.0 label is a documentation discrepancy.
+  json_schema: 5.2.2

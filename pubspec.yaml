@@ -64,12 +64,47 @@ melos:
         DateTime.now, Random, or socket/network dart:io in its runtime surface.
       run: dart run packages/avc_contracts/tool/determinism_guard.dart
 
+    gate-verify-pin:
+      description: >
+        Gate (ii) verify_pin (T016) — RUNS FIRST among the CI gates. Fail-closed,
+        OFFLINE content-addressed pin check over the vendored assets + the baked
+        contract_pin.yaml: rejects a tag-only/commit-less pin (rule 1), fails on any
+        per-file SHA-256 drift before any test (rule 2), requires the v1.8 set
+        present/enumerated (rule 4), and enforces the P10 exactly-22 count (rule 5b).
+        Never reads the published aggregate manifest / upstream tree / network (the
+        live manifest cross-check, rule 3, is a sync-time obligation in
+        sync_contracts.dart, not a CI check).
+      run: dart run packages/avc_contracts/tool/verify_pin.dart
+
+    gate-schema-conformance:
+      description: >
+        Gate (i) Lane 1 (T019) — replays contracts/avatar-client/fixtures/index.yaml
+        through the REAL draft-2020-12 validator (T010, Workiva json_schema); the
+        eight schema-conformance classes must each agree EXACTLY. Offline,
+        platform-agnostic. (release_pin_cases are gate ii / verify_pin, not here.)
+      run: dart run packages/avc_contracts/tool/schema_conformance.dart
+
+    gate-afuv-conformance:
+      description: >
+        Gate (i) Lane 2 (T021) — replays the TWELVE
+        examples/avatar-first-ui/fixtures/negative/* cases through the BOUNDED AFUV
+        Dart port (lib/afuv/afuv_rules.dart, only the ten named rule codes); each
+        negative's declared expect_error must fire EXACTLY. Offline,
+        platform-agnostic. The upstream validate-avatar-first-ui.py stays
+        authoritative; this is a conformance mirror proven by replay (PO RULING 1).
+      run: dart run packages/avc_contracts/tool/afuv_conformance.dart
+
     ci:
       description: >
-        Offline gate aggregate (Phase 1 scaffold; finalized to the nine gates in
-        T100). Runs analyze + import-split guard + determinism guard + pure tests.
+        Offline gate aggregate (Phase 1 scaffold; grows to the nine gates in
+        T100). Runs analyze + import-split guard + determinism guard + gate (ii)
+        verify_pin (FIRST gate) + gate (i) BOTH lanes (Lane 1 schema-conformance,
+        Lane 2 AFUV semantic-conformance) + pure tests.
       steps:
         - analyze
         - guard-import-split
         - guard-determinism
+        - gate-verify-pin
+        - gate-schema-conformance
+        - gate-afuv-conformance
         - test

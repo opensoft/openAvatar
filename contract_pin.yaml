@@ -1,0 +1,240 @@
+schema_version: 1
+kind: avatar-client-lab-contract-pin
+
+# ============================================================================
+# contract_pin.yaml — content-addressed consumption of BOTH released bundles
+# (locked decision 3; specs/002-avatar-client-lab/contracts/contract-pin.md +
+# data-model.md §1).
+#
+# SCOPE OF THIS FILE (T014): the NON-DIGEST structure/provenance ONLY. Every
+# `commit:` and every `sha256:` below is EMPTY-MARKED ("") and is BAKED by
+# running sync_contracts.dart (T011) — the sole tool permitted to read a local
+# openxFactory checkout and the SOLE computer/baker of per-file digests. No
+# 64-hex per-file digest is authored here.
+#
+# FAIL-CLOSED PRE-SYNC (by design): contract-pin.md does NOT permit a
+# "PENDING_SYNC"-style placeholder commit, so the commit is left present but
+# empty. verify_pin (gate ii, T016) therefore FAILS CLOSED today:
+#   * rule 1 — an empty/commit-less pin is not content-addressed → reject;
+#   * rule 2 — a recomputed digest can never equal an empty recorded digest
+#              → drift → fail before any test.
+# This is the intended pre-sync state; the pin becomes valid only after a sync.
+#
+# VENDORING CONVENTION (honored by sync_contracts.dart / T011): each bundle file
+# is vendored to  packages/avc_contracts/assets/<bundle>/<path>  where <path> is
+# the openxFactory-repo-relative `path` recorded on the entry. Standalone
+# evidence inputs are vendored to their explicit `path` under assets/.
+#
+# NON-DATA-MODEL FIELDS present for provenance/decidability (additive to the
+# data-model §1 required shape, which is fully satisfied): `source_repo`,
+# `role`, per-file `manifest_cross_checked`, `verified_against_version`,
+# `expected_scenario_count`. `manifest_cross_checked` encodes the settled DIGEST
+# MODEL law so sync_contracts (T011) knows which members to cross-check against
+# the manifest at sync time and which to content-address by digest only.
+# ============================================================================
+
+# Manifest cross-check is a SYNC-TIME obligation (T011 rule 3), NEVER a CI read
+# (offline law — verify_pin never reads contracts/manifest.yaml). At sync time
+# every `manifest_cross_checked: true` member's digest is verified against the
+# CURRENT published aggregate manifest. The aggregate minor DRIFTS between
+# sessions (contract-v1.11 at the 2026-07-14 check) — it is resolved at sync
+# time and MUST NEVER be hard-coded here.
+verified_against: contracts/manifest.yaml
+verified_against_version: "contract-v1.11"   # resolved + baked by sync_contracts.dart at sync time; NEVER hard-coded
+
+bundles:
+  # ---- Bundle 1 of 2: contract-v1.7 kernel semantic set --------------------
+  # 23 manifest-listed members (manifest_cross_checked: true) + 3 vendored-but-
+  # NON-manifest kernel files (manifest_cross_checked: false — no manifest entry
+  # exists for them per validate-avatar-client.py SEMANTIC_GLOBS design note 3;
+  # content-addressed by recomputed per-file SHA-256 / pinned commit only).
+  - bundle: contract-v1.7
+    role: kernel-semantic-set
+    source_repo: opensoft/openxFactory
+    commit: "27b35568d8384cc62396939d1a039fcd9a11ba21"   # exact 40-hex openxFactory commit; EMPTY pre-sync ⇒ verify_pin rule 1 fails closed; baked by sync_contracts.dart (T011)
+    files:
+      # --- 23 manifest-cross-checked members ---
+      - path: contracts/avatar-client/shared-definitions.schema.yaml
+        manifest_cross_checked: true
+        sha256: "a69d4b736bd65a517739f7d4ede514bb5a72634e9bb9690b27949e7ab19057ad"
+      - path: contracts/avatar-client/avc-01-session-request.schema.yaml
+        manifest_cross_checked: true
+        sha256: "9c8c3e4079a6cf5b94c0dd829a2ad72a7fb3f51c2627ad17376d9c240c2c82f2"
+      - path: contracts/avatar-client/avc-02-session-result.schema.yaml
+        manifest_cross_checked: true
+        sha256: "9787776324ec3a28235de6d0c1062e0901a1b5871877f56c165999986f0753bd"
+      - path: contracts/avatar-client/avc-04-session-event.schema.yaml
+        manifest_cross_checked: true
+        sha256: "72a69b7f6b87740eec9ae4ef1838aea307494412d45db9b7ea0f972d5e969e7d"
+      - path: contracts/avatar-client/avc-06-structured-confirmation.schema.yaml
+        manifest_cross_checked: true
+        sha256: "572e1339bc8105d5581bd75e2804121e24a7c55d19d39cbc2db194b4f3f3f9bc"
+      - path: contracts/avatar-client/avc-07-retention-profile.schema.yaml
+        manifest_cross_checked: true
+        sha256: "bea72a48c83b7dd15f9cd5e68e8ebd8c9965c05cd5e3be7f19a6277007aa1005"
+      - path: contracts/avatar-client/avc-08-persona-profile.schema.yaml
+        manifest_cross_checked: true
+        sha256: "7b42d1eb8bbdaa89d706a8359cb0e53aef569a988d841e19d6543ac56188d99c"
+      - path: contracts/avatar-client/avc-11-session-command.schema.yaml
+        manifest_cross_checked: true
+        sha256: "26eeb1cce04c46e3ac4637537303083eb04c79348ff5a9982cd6b36321add21e"
+      - path: contracts/avatar-client/avc-12-state-snapshot.schema.yaml
+        manifest_cross_checked: true
+        sha256: "e06d464689c4003df7ec41f67769caf33debc90e50bf084ec8e1345d9c88d3c7"
+      - path: contracts/avatar-client/registries/capabilities.registry.yaml
+        manifest_cross_checked: true
+        sha256: "bbce9ffdb037da046dc5c6829763be68b319a4689551605cd52c5bfacffd5ea7"
+      - path: contracts/avatar-client/registries/commands.registry.yaml
+        manifest_cross_checked: true
+        sha256: "0d0c6080e7b7def15a90f58b4a203c4eb76e209f597a0e226190d507c5214f28"
+      - path: contracts/avatar-client/registries/consent-purposes.registry.yaml
+        manifest_cross_checked: true
+        sha256: "d4083d41e09121ff37ef799d0b093a61aad40c662a23543273b09f04145ab4fb"
+      - path: contracts/avatar-client/registries/events.registry.yaml
+        manifest_cross_checked: true
+        sha256: "a436fcc0406ecdeb4f3a505403b08592c0eded917dfd8ee646dcb87b6ae4be7f"
+      - path: contracts/avatar-client/registries/fallback-modes.registry.yaml
+        manifest_cross_checked: true
+        sha256: "d3ba146d8d276d3894d29a035c8b73a1e612769cead5b57c4b1050288186f39d"
+      - path: contracts/avatar-client/registries/interaction-modes.registry.yaml
+        manifest_cross_checked: true
+        sha256: "f5283be3a4cf2f6cc384ed44d5d8811c6028954fea605d67b6f982d16d8e396f"
+      - path: contracts/avatar-client/registries/retention-classes.registry.yaml
+        manifest_cross_checked: true
+        sha256: "f41250422ef35fed9f821cb88647428ec42933fdd2d728ea1fa24537979d5c5b"
+      - path: contracts/avatar-client/registries/session-outcomes.registry.yaml
+        manifest_cross_checked: true
+        sha256: "0a505c2eb05609f313bca2c573af39061825866778bb74024dd363e715716cf1"
+      - path: contracts/avatar-client/registries/session-result-reasons.registry.yaml
+        manifest_cross_checked: true
+        sha256: "8437ecef36a5a470f0a22e92260d0272182e9dc4b2bed9b7660c0f7b06fe2834"
+      - path: contracts/avatar-client/fixtures/f0-gate-cases.yaml
+        manifest_cross_checked: true
+        sha256: "59bfbed1633e92ee57cf6645ea2b2c22870313146916f713289ffcc359ec3454"
+      - path: contracts/avatar-client/fixtures/index.yaml
+        manifest_cross_checked: true
+        sha256: "c4372f1981b57c0e1fc62f71303ee1d831061caab729a34238aee1dd47765bb9"
+      - path: contracts/avatar-client/acceptance-map.yaml
+        manifest_cross_checked: true
+        sha256: "23a5176015ab8f05d334262a6af430b0ca8e8b84ff1d335268c1b5d86ae8210f"
+      - path: contracts/avatar-client/interface-lock.yaml
+        manifest_cross_checked: true
+        sha256: "9f62de56d222ea521e1e7a465019f62b30d9292997288ff37d75856379653c0d"
+      - path: contracts/avatar-client/evidence-register.yaml
+        manifest_cross_checked: true
+        sha256: "6f42422521adad8818895e6b8bb83ca9d148dc33fb9e61a8c762d5e6cca36d66"
+      # --- 3 vendored-but-NON-manifest kernel files (recomputed digest only) ---
+      - path: contracts/avatar-client/redaction/denylist-patterns.yaml
+        manifest_cross_checked: false
+        sha256: "6fea8a2d6d080a3585693af92e35d4e18fde4ea37888575791502247850108af"
+      - path: contracts/avatar-client/redaction/sentinels.yaml
+        manifest_cross_checked: false
+        sha256: "cbce84908eb63bf83b2f7b275197c4f1081a8603219a0394bd9f763040132b1d"
+      - path: contracts/avatar-client/kernel-handoff.yaml
+        manifest_cross_checked: false
+        sha256: "b2b6ae6537bd42b54ea662e87b64532ee8f3ebeaa410a6581abbfcfa040f3522"
+
+  # ---- Bundle 2 of 2: contract-v1.8 UI-profile semantic set ----------------
+  # The manifest indexes ONLY the profile schema (manifest_cross_checked: true).
+  # Its acceptance map + per-file fixtures have NO published index at all, which
+  # is exactly why the pin must enumerate them explicitly (contract-pin.md);
+  # they are content-addressed by recomputed per-file SHA-256 at the pinned
+  # commit (manifest_cross_checked: false).
+  - bundle: contract-v1.8
+    role: ui-profile-semantic-set
+    source_repo: opensoft/openxFactory
+    commit: "27b35568d8384cc62396939d1a039fcd9a11ba21"   # exact 40-hex openxFactory commit; EMPTY pre-sync ⇒ verify_pin rule 1 fails closed; baked by sync_contracts.dart (T011)
+    files:
+      # --- the single manifest-listed v1.8 member ---
+      - path: contracts/schemas/avatar-first-ui-profile.schema.yaml
+        manifest_cross_checked: true
+        sha256: "fcf0c08fcaebe0539d05b23986e899cfb2180e1c19ee0ad18725c7d28bb88362"
+      # --- non-manifest: acceptance map (no published index) ---
+      - path: examples/avatar-first-ui/avatar-first-ui-acceptance-map.yaml
+        manifest_cross_checked: false
+        sha256: "aeb04719bd69c29e955bc067cf1b60f00fc390e71486cdc773bbed945ea1490e"
+      # --- non-manifest: deterministic seeds (5) ---
+      - path: examples/avatar-first-ui/fixtures/deterministic/offline-acceptance.yaml
+        manifest_cross_checked: false
+        sha256: "d6f55b9d5b1bf0f0ff8190382a9d976227077e5a5bc2b712b3fbbd671a9faeec"
+      - path: examples/avatar-first-ui/fixtures/deterministic/six-state-transition-arc.yaml
+        manifest_cross_checked: false
+        sha256: "919425670d0960ef423bca7ce0f681689c285e190311da4aab7e2494c9d15fec"
+      - path: examples/avatar-first-ui/fixtures/deterministic/governed-action-denial.yaml
+        manifest_cross_checked: false
+        sha256: "70d7ba88d9bb6eaa6adc13f540f4ea0dca65a900b7f9977e6cf65d06119a7553"
+      - path: examples/avatar-first-ui/fixtures/deterministic/control-lost-failure.yaml
+        manifest_cross_checked: false
+        sha256: "a7ac5276b9f6a2b4720c2bb8eab42ae8227d1e90f8374207d29ec9995d73181d"
+      - path: examples/avatar-first-ui/fixtures/deterministic/consent-withdraw-mid-speech.yaml
+        manifest_cross_checked: false
+        sha256: "7da2b9900d8078760453f31774290df204f284b0b08e87ca20d3661130c6f137"
+      # --- non-manifest: the twelve AFUV negatives ---
+      - path: examples/avatar-first-ui/fixtures/negative/accessibility-invalid.yaml
+        manifest_cross_checked: false
+        sha256: "289d74fd6e8797efccc415ec0011698da94c4aa3666d4afda6842a4e3635e42a"
+      - path: examples/avatar-first-ui/fixtures/negative/authority-transition.yaml
+        manifest_cross_checked: false
+        sha256: "2976c00c8d3ab9eb2fdf3859c688d939a5c5f5191ba0f176d127b8d4dccaf2c7"
+      - path: examples/avatar-first-ui/fixtures/negative/control-fallback-missing.yaml
+        manifest_cross_checked: false
+        sha256: "47274a8822a077fe2797831d7c650c018a337ee0f6311950c74bdfa3a4d9fecc"
+      - path: examples/avatar-first-ui/fixtures/negative/control-required-missing.yaml
+        manifest_cross_checked: false
+        sha256: "2c1973a6a41f371d63e46a3ea849e56653b6569ce8f58efd12c012b1507df5f1"
+      - path: examples/avatar-first-ui/fixtures/negative/held-answer-active.yaml
+        manifest_cross_checked: false
+        sha256: "1f0037d29f036a8921fdb5f9d367c90eb9a573b0195c4271f837418ad16580da"
+      - path: examples/avatar-first-ui/fixtures/negative/mode-reserved.yaml
+        manifest_cross_checked: false
+        sha256: "422f1204d6c8656d4d3c5bbbb5edc3d887e08f76794877647adc65ebfd9ba400"
+      - path: examples/avatar-first-ui/fixtures/negative/persona-unresolved.yaml
+        manifest_cross_checked: false
+        sha256: "199e8d477351de15b279a6aa097920c08a9f8fcfa96530ea3f055a503b22f4cc"
+      - path: examples/avatar-first-ui/fixtures/negative/purpose-invalid.yaml
+        manifest_cross_checked: false
+        sha256: "61d9b3e507afac24ae03ba7873bd7353c02247fb818bfb79e105a81fed13c00b"
+      - path: examples/avatar-first-ui/fixtures/negative/retention-unresolved.yaml
+        manifest_cross_checked: false
+        sha256: "1aaa4b35908e513e8b03e08fd98079bfa076c7deddd7717e66577fef57f061de"
+      - path: examples/avatar-first-ui/fixtures/negative/timing-float-out-of-range.yaml
+        manifest_cross_checked: false
+        sha256: "90cc384cce742bc3dc34a878c2c4a1283dfdd8a4383380dde0a6da97e33c1930"
+      - path: examples/avatar-first-ui/fixtures/negative/timing-out-of-range.yaml
+        manifest_cross_checked: false
+        sha256: "47543faad364ad6de0d63f66731086b37b1a32a1e463024f85388d512f9950e1"
+      - path: examples/avatar-first-ui/fixtures/negative/unsafe-render.yaml
+        manifest_cross_checked: false
+        sha256: "acd89688180aa8ad15c73524dd3dfc645cd8e483b63705693fc5e773b76c7467"
+      # --- non-manifest: compatibility fixture ---
+      - path: examples/avatar-first-ui/fixtures/compatibility/legacy-persona-catalog.yaml
+        manifest_cross_checked: false
+        sha256: "89962c2a20ec4a84d31f92695e0f6ca2db60886d965be66d98edbd3352e7e937"
+
+# ---- Standalone vendored evidence inputs (NOT bundle members) --------------
+# gate (ix)(b)'s two enumeration sources. Both are OUTSIDE both released bundles
+# and NOT in contracts/manifest.yaml (neither is published), so `bundles[]`
+# stays exactly two (locked decision 3) and these are content-addressed here by
+# recomputed per-file SHA-256 over the vendored copy at the same sync commit as
+# the bundles above (data-model §1 rule (e)).
+vendored_evidence_inputs:
+  # P2 — client acceptance map (13 requirements / 42 inherited scenarios). Its
+  # own header declares it is not a bundle member / not in the manifest.
+  - path: assets/evidence-inputs/client-acceptance-map.yaml
+    source: contracts/avatar-client-lab/client-acceptance-map.yaml
+    sha256: "26e7c5291618ed8004c47231c8afcef8a3ee2307dba9fbf4a438cb404ef8c5d8"
+  # P10 — interim 22-capability-scenario checklist. TRANSCRIBED at sync time from
+  # the promoted capability spec by sync_contracts.dart (the only tool permitted
+  # to read a local openxFactory checkout), which ALSO enforces the verbatim
+  # `#### Scenario:` title-match faithfulness guard BEFORE pinning (contract-pin.md
+  # rule 5a / data-model §1 rule (f1)). At CI, verify_pin/gate ix checks ONLY the
+  # pinned digest + this exactly-22 count (rule 5b) — never transcription
+  # fidelity, never the openxFactory spec. Retired when the P10 machine-readable
+  # register lands upstream.
+  - path: assets/evidence-inputs/capability-scenarios-checklist.yaml
+    # Transcription source (provenance): the transient pre-archive locus today;
+    # sync_contracts.dart falls back to the promoted post-archive locus
+    # (openspec/specs/avatar-client-lab/spec.md) once the change archives.
+    source: openspec/changes/implement-avatar-client-lab/specs/avatar-client-lab/spec.md
+    expected_scenario_count: 22
+    sha256: "1295af944cbe7ef1d3d594c77bf68c6e4708bc72398c93a3f808cc96de2f5099"
