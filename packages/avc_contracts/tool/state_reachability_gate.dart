@@ -129,6 +129,16 @@ _FixtureEvidence _evidenceFrom(File f) {
 }
 
 void main() {
+  exitCode = runStateReachabilityGate();
+}
+
+/// Runs gate ix(a) and RETURNS the process exit code (0 green-with-tracked-gaps,
+/// 1 regression — an evidenceable-today denominator state lost its fixture, 2
+/// infrastructure error), writing its report to stdout/stderr. Standalone
+/// `main()` sets the global exit code from this; the gate-ix union aggregator
+/// (T099) imports and calls it in-process as a distinct check. Never touches the
+/// global `exitCode` itself.
+int runStateReachabilityGate() {
   stdout.writeln('state_reachability_gate (gate ix-a) — denominator: the ten '
       'closed media.states + AVC-12 control_health/session_outcome combinations '
       '(P1). Evidence is read from KERNEL snapshot fields ONLY (never the '
@@ -138,8 +148,7 @@ void main() {
   if (dir == null) {
     stderr.writeln('state_reachability_gate: FAILED — vendored deterministic '
         'fixture dir not found (run from the app root or packages/avc_contracts).');
-    exitCode = 2;
-    return;
+    return 2;
   }
 
   // Gather kernel evidence across every deterministic seed.
@@ -211,14 +220,14 @@ void main() {
         'denominator state(s) NOT evidenced from any fixture kernel field: '
         '${regressed.join(", ")}. control_lost MUST be evidenceable today '
         '(control-lost-failure.yaml snapshot control_health).');
-    exitCode = 1;
-    return;
+    return 1;
   }
 
   stdout.writeln('\nstate_reachability_gate: GREEN-WITH-TRACKED-GAPS — every '
       'denominator state evidenceable today is evidenced (control_lost); the '
       'remaining rows are the explicit, tracked P11/P12/P13/P1 prerequisites '
       '(gaps auto-close when the upstream fixture/table lands).');
+  return 0;
 }
 
 int _byPath(FileSystemEntity a, FileSystemEntity b) => a.path.compareTo(b.path);
