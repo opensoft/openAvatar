@@ -40,7 +40,7 @@ kind: avatar-client-lab-contract-pin
 # sessions (contract-v1.11 at the 2026-07-14 check) — it is resolved at sync
 # time and MUST NEVER be hard-coded here.
 verified_against: contracts/manifest.yaml
-verified_against_version: "contract-v1.11"   # resolved + baked by sync_contracts.dart at sync time; NEVER hard-coded
+verified_against_version: "contract-v1.12"   # resolved + baked by sync_contracts.dart at sync time; NEVER hard-coded
 
 bundles:
   # ---- Bundle 1 of 2: contract-v1.7 kernel semantic set --------------------
@@ -51,7 +51,7 @@ bundles:
   - bundle: contract-v1.7
     role: kernel-semantic-set
     source_repo: opensoft/openxFactory
-    commit: "27b35568d8384cc62396939d1a039fcd9a11ba21"   # exact 40-hex openxFactory commit; EMPTY pre-sync ⇒ verify_pin rule 1 fails closed; baked by sync_contracts.dart (T011)
+    commit: "01960b13a6b5bd9d4d898cafea6855e081c0a562"   # exact 40-hex openxFactory commit; EMPTY pre-sync ⇒ verify_pin rule 1 fails closed; baked by sync_contracts.dart (T011)
     files:
       # --- 23 manifest-cross-checked members ---
       - path: contracts/avatar-client/shared-definitions.schema.yaml
@@ -143,7 +143,7 @@ bundles:
   - bundle: contract-v1.8
     role: ui-profile-semantic-set
     source_repo: opensoft/openxFactory
-    commit: "27b35568d8384cc62396939d1a039fcd9a11ba21"   # exact 40-hex openxFactory commit; EMPTY pre-sync ⇒ verify_pin rule 1 fails closed; baked by sync_contracts.dart (T011)
+    commit: "01960b13a6b5bd9d4d898cafea6855e081c0a562"   # exact 40-hex openxFactory commit; EMPTY pre-sync ⇒ verify_pin rule 1 fails closed; baked by sync_contracts.dart (T011)
     files:
       # --- the single manifest-listed v1.8 member ---
       - path: contracts/schemas/avatar-first-ui-profile.schema.yaml
@@ -210,31 +210,110 @@ bundles:
       - path: examples/avatar-first-ui/fixtures/compatibility/legacy-persona-catalog.yaml
         manifest_cross_checked: false
         sha256: "89962c2a20ec4a84d31f92695e0f6ca2db60886d965be66d98edbd3352e7e937"
+      # --- contract-v1.12 adopted deterministic seeds (20; P7/P8/P11/P12-P13) ---
+      # Landed + manifest-registered by adopt-avatar-client-lab-candidates; UNLIKE
+      # the five pre-existing v1.8 seeds above (non-manifest), these ARE published
+      # aggregate-manifest members at contract-v1.12, so they are cross-checked at
+      # sync time (manifest_cross_checked: true). They vendor under the contract-v1.8
+      # examples tree (the UI-profile example set); bundles[] stays exactly two.
+      # P7 — intake breadth (5)
+      - path: examples/avatar-first-ui/fixtures/deterministic/intake-happy-path.yaml
+        manifest_cross_checked: true
+        sha256: "b32aeabea362c9b80bf6da0b9fbc5aa54d7f4cf0e6a9acfc50dad25ef52228bc"
+      - path: examples/avatar-first-ui/fixtures/deterministic/intake-ask-only-the-gap.yaml
+        manifest_cross_checked: true
+        sha256: "ea1ee68afd661b820e59f3e25b96f7624b6b7c64006ddf069b1cb4a3eafee8e3"
+      - path: examples/avatar-first-ui/fixtures/deterministic/intake-supersede-correction.yaml
+        manifest_cross_checked: true
+        sha256: "343ae0cf749c71c8ec919496bcd531f193c4eb19ffbdb36022cf9c237f6e3f75"
+      - path: examples/avatar-first-ui/fixtures/deterministic/intake-decline-withdraw.yaml
+        manifest_cross_checked: true
+        sha256: "e7136571eb286e470d7bc616ad58751e81c33d79ba5cc0ca5dd8e75c8bd1a92e"
+      - path: examples/avatar-first-ui/fixtures/deterministic/intake-idempotency-conflict.yaml
+        manifest_cross_checked: true
+        sha256: "5b994251a59f4e9bcba4a20498f6eae95ca507138ba02a898d0143b1d4bbf686"
+      # P8 — lease/epoch takeover + snapshot-barrier recovery (4)
+      - path: examples/avatar-first-ui/fixtures/deterministic/lease-epoch-takeover.yaml
+        manifest_cross_checked: true
+        sha256: "eb1a3e0efe5af477c47df3813d809995d52fe376b228e601aff730e274e4db48"
+      - path: examples/avatar-first-ui/fixtures/deterministic/stale-revision-command-fenced.yaml
+        manifest_cross_checked: true
+        sha256: "7b5181d095f9fe0044caac34d1fa2e94b5b765ca33830d66cb21ed15eb780ee4"
+      - path: examples/avatar-first-ui/fixtures/deterministic/snapshot-barrier-recovery.yaml
+        manifest_cross_checked: true
+        sha256: "feda4037f9641c5c18775d801b09489b00b9290b90a4af6746f0413c032506b4"
+      - path: examples/avatar-first-ui/fixtures/deterministic/snapshot-barrier-overflow-restart.yaml
+        manifest_cross_checked: true
+        sha256: "97d22a3d8d6c0434b2f542d89c65b05b4d6babb3b94d6c948840aecacc333299"
+      # P11 — interrupted/handoff (2)
+      - path: examples/avatar-first-ui/fixtures/deterministic/avatar-interrupted-barge-in.yaml
+        manifest_cross_checked: true
+        sha256: "45caf6a346a60aaf2b5718b2f49a757c208f55ade28784f6eb3a0f10fa92435a"
+      - path: examples/avatar-first-ui/fixtures/deterministic/avatar-handoff-escalation.yaml
+        manifest_cross_checked: true
+        sha256: "3dd2b4a907c9c7f575718f48f64b98ce55945cd3f032b379cde543bd03519860"
+      # P12/P13 — eight non-control closed media.states + control_degraded (9)
+      - path: examples/avatar-first-ui/fixtures/deterministic/det-media-state-permission.yaml
+        manifest_cross_checked: true
+        sha256: "a3813d2df15b60e77406dda0b18ed426b36b500a2ece5fa05b70c64be0364e6a"
+      - path: examples/avatar-first-ui/fixtures/deterministic/det-media-state-capture-authorized.yaml
+        manifest_cross_checked: true
+        sha256: "3b70d999df84a74bf053597e185e7875e40256be479f14f4227fb6694413fe60"
+      - path: examples/avatar-first-ui/fixtures/deterministic/det-media-state-capture-pending.yaml
+        manifest_cross_checked: true
+        sha256: "137e4911329ceb0acf7163e5af6fe4b2b63faa242986641b9195e4d728da5b41"
+      - path: examples/avatar-first-ui/fixtures/deterministic/det-media-state-capture-active.yaml
+        manifest_cross_checked: true
+        sha256: "207a6023b34b1d7589848a2ace1bc30150317dc7a7a6289f7d20b476b08c3619"
+      - path: examples/avatar-first-ui/fixtures/deterministic/det-media-state-listening.yaml
+        manifest_cross_checked: true
+        sha256: "8aefba87d6d5e9e332e1f1103d05aac58502621a5d0f4fe13cbc86ec32469663"
+      - path: examples/avatar-first-ui/fixtures/deterministic/det-media-state-speaking.yaml
+        manifest_cross_checked: true
+        sha256: "c878b900e1c618bfe5df627a60d0c48e99fb9b69e5778eca81aaa5e3ab1edfd0"
+      - path: examples/avatar-first-ui/fixtures/deterministic/det-media-state-governed-action-pending.yaml
+        manifest_cross_checked: true
+        sha256: "1c90fa0efb0db300e26702910f2bcfe0e037efddf8712822129eede5d67c07a2"
+      - path: examples/avatar-first-ui/fixtures/deterministic/det-media-state-retention-active.yaml
+        manifest_cross_checked: true
+        sha256: "5d485a15afbd4364a37b4ab5fc49ecc0bee9d46076bcbe6cd5e9c96ba4f17c63"
+      - path: examples/avatar-first-ui/fixtures/deterministic/det-control-degraded.yaml
+        manifest_cross_checked: true
+        sha256: "9401fa4fd7ba7bdc89d59dd846c2d78adc531bff9507577e1572c3ba29e3108e"
 
 # ---- Standalone vendored evidence inputs (NOT bundle members) --------------
-# gate (ix)(b)'s two enumeration sources. Both are OUTSIDE both released bundles
-# and NOT in contracts/manifest.yaml (neither is published), so `bundles[]`
-# stays exactly two (locked decision 3) and these are content-addressed here by
-# recomputed per-file SHA-256 over the vendored copy at the same sync commit as
-# the bundles above (data-model §1 rule (e)).
+# The gate enumeration/derivation sources: the P2 client acceptance map (gate
+# (ix)(b) inherited-42), the P10 capability-scenario register (gate (ix)(b)
+# capability-22), and the P1 avatar-state derivation table (gate (vi) authority
+# derivation + gate (ix)(a) named reachability combinations). All three vendor
+# OUTSIDE both released bundles, so `bundles[]` stays exactly two (locked
+# decision 3); each is content-addressed here by recomputed per-file SHA-256 over
+# the vendored copy at the sync commit (data-model §1 rule (e)). The P2 map is not
+# a manifest member (its own header declares so); the register + derivation table
+# ARE published aggregate-manifest members at contract-v1.12, but are pinned here
+# as standalone content-addressed inputs — never promoted into a bundle. The
+# interim P10 checklist + its split-locus title-match faithfulness guard are
+# RETIRED: the pinned register is now the enumeration + fidelity source
+# (adopt-avatar-client-lab-candidates task 6.1; contract-pin.md rule 5).
 vendored_evidence_inputs:
   # P2 — client acceptance map (13 requirements / 42 inherited scenarios). Its
   # own header declares it is not a bundle member / not in the manifest.
   - path: assets/evidence-inputs/client-acceptance-map.yaml
     source: contracts/avatar-client-lab/client-acceptance-map.yaml
-    sha256: "26e7c5291618ed8004c47231c8afcef8a3ee2307dba9fbf4a438cb404ef8c5d8"
-  # P10 — interim 22-capability-scenario checklist. TRANSCRIBED at sync time from
-  # the promoted capability spec by sync_contracts.dart (the only tool permitted
-  # to read a local openxFactory checkout), which ALSO enforces the verbatim
-  # `#### Scenario:` title-match faithfulness guard BEFORE pinning (contract-pin.md
-  # rule 5a / data-model §1 rule (f1)). At CI, verify_pin/gate ix checks ONLY the
-  # pinned digest + this exactly-22 count (rule 5b) — never transcription
-  # fidelity, never the openxFactory spec. Retired when the P10 machine-readable
-  # register lands upstream.
-  - path: assets/evidence-inputs/capability-scenarios-checklist.yaml
-    # Transcription source (provenance): the transient pre-archive locus today;
-    # sync_contracts.dart falls back to the promoted post-archive locus
-    # (openspec/specs/avatar-client-lab/spec.md) once the change archives.
-    source: openspec/changes/implement-avatar-client-lab/specs/avatar-client-lab/spec.md
-    expected_scenario_count: 22
-    sha256: "1295af944cbe7ef1d3d594c77bf68c6e4708bc72398c93a3f808cc96de2f5099"
+    sha256: "78450b9b2121bf762bd719bf61a604de1af0fe604902bbb484fe1d342e316033"
+  # P10 — machine-readable capability-scenario register (9 requirements / 22
+  # scenarios, stable ACL-* ids, verbatim titles). Byte-copied from openxFactory;
+  # its title fidelity + counts are machine-checked upstream by
+  # validate-avatar-client.py::check_capability_scenario_register. Gate (ix)(b)
+  # counts + per-scenario-resolves from this; it replaces the retired interim
+  # checklist (no sync-time transcription/guard).
+  - path: assets/evidence-inputs/capability-scenario-register.yaml
+    source: contracts/avatar-client-lab/capability-scenario-register.yaml
+    sha256: "32e5925995836926c8d1b8d7c243c6ddb58168ed3afbcf875d6eb3318210a2a0"
+  # P1 — avatar-state derivation table (machine-readable). The gate (vi) authority
+  # derivation law + the gate (ix)(a) named reachability combinations. Byte-copied
+  # from openxFactory; fail-closed parity-checked upstream by
+  # validate-avatar-client.py::check_avatar_state_derivation_table.
+  - path: assets/evidence-inputs/avatar-state-derivation-table.yaml
+    source: contracts/avatar-client-lab/avatar-state-derivation-table.yaml
+    sha256: "36f094bafb72881c3eabb6d3e8c4e2a45d02235f3cccc7bd0d2ed440cc2f3f43"

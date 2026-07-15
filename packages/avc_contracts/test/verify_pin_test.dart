@@ -4,8 +4,8 @@
 // (tool/verify_pin.dart, T016 — the gate that runs FIRST in CI). Every rule
 // exercised here is offline-decidable from the vendored assets + the baked
 // contract_pin.yaml alone; NONE consults the published aggregate manifest, the
-// upstream contract tree, or any network endpoint (contract-pin.md rules 1/2/4/5b;
-// data-model §1; ci-gates.md gate ii). The live manifest cross-check (rule 3) is
+// upstream contract tree, or any network endpoint (contract-pin.md rules 1/2/4;
+// rule 5 retired; data-model §1; ci-gates.md gate ii). The live manifest cross-check (rule 3) is
 // a SYNC-TIME obligation in sync_contracts.dart (T011) and is deliberately NOT a
 // CI check — this suite proves verify_pin never performs it.
 //
@@ -31,7 +31,6 @@
 
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 
 // ---------------------------------------------------------------------------
@@ -40,7 +39,7 @@ import 'package:test/test.dart';
 // ---------------------------------------------------------------------------
 
 /// The exact 40-hex commit baked into both bundles of the real pin.
-const String _bakedCommit = '27b35568d8384cc62396939d1a039fcd9a11ba21';
+const String _bakedCommit = '01960b13a6b5bd9d4d898cafea6855e081c0a562';
 
 /// A manifest-LISTED v1.8 member: the profile schema. At CI it is verified by
 /// RECOMPUTED digest only (never manifest-cross-checked — that is a sync-time
@@ -63,11 +62,6 @@ const List<String> _nonManifestAssetRel = <String>[
 /// TAMPERED RECORDED digest also fails rule 2 (drift from the pin side).
 const String _indexRecordedDigest =
     'c4372f1981b57c0e1fc62f71303ee1d831061caab729a34238aee1dd47765bb9';
-
-/// The recorded checklist digest — repointed when the count test mutates the
-/// checklist so rule 2 stays satisfied and rule 5b is isolated.
-const String _checklistRecordedDigest =
-    '1295af944cbe7ef1d3d594c77bf68c6e4708bc72398c93a3f808cc96de2f5099';
 
 /// The v1.8 acceptance-map enumeration entry (removed to prove rule 4).
 const String _acceptanceMapEntry = '''
@@ -239,28 +233,6 @@ void main() {
     final ProcessResult r = _runVerifyPin(root);
     expect(r.exitCode, isNonZero);
     expect(r.stderr, contains('[rule 4]'));
-  });
-
-  // ---- Rule 5b: exactly-22-entry count on the P10 checklist ------------------
-  test('rule 5b — a P10 checklist with != 22 scenarios fails (digest kept '
-      'consistent so rule 5b is isolated)', () {
-    final String root = _makeScratchAppRoot();
-    const String checklistRel =
-        'assets/evidence-inputs/capability-scenarios-checklist.yaml';
-    final File checklist = File(_scratchAsset(root, checklistRel));
-    // Add a 23rd scenario, then repoint the recorded digest so rule 2 passes and
-    // ONLY the count check (rule 5b) can fail.
-    checklist.writeAsStringSync(
-        '  - title: "Extra bogus scenario for the count test"\n',
-        mode: FileMode.append);
-    final String newDigest =
-        sha256.convert(checklist.readAsBytesSync()).toString();
-    _rewritePin(root,
-        (String s) => s.replaceFirst('"$_checklistRecordedDigest"', '"$newDigest"'));
-    final ProcessResult r = _runVerifyPin(root);
-    expect(r.exitCode, isNonZero);
-    expect(r.stderr, contains('[rule 5b]'));
-    expect(r.stderr, contains('22'));
   });
 
   // ---- Offline law, BY CONSTRUCTION -----------------------------------------

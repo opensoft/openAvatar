@@ -18,8 +18,14 @@
 //   * rule 4  — the v1.8 UI-profile set is present + enumerated (profile schema
 //               + acceptance map + at least one fixture); a missing/omitted v1.8
 //               member fails.
-//   * rule 5b — the interim P10 capability checklist has EXACTLY the pinned
-//               `expected_scenario_count` entries (digest + count only).
+//
+// RULE 5 (interim P10 checklist faithfulness) IS RETIRED. The interim capability
+// checklist + its split-locus title-match guard are gone: the machine-readable
+// capability-scenario register now lands upstream + is pinned as a standalone
+// content-addressed evidence input (digest-checked by rule 2 like any other), and
+// gate (ix)(b) counts + per-scenario-resolves the 9/22 register directly. There is
+// no CI-time count check here anymore (adopt-avatar-client-lab-candidates task 6.1;
+// contract-pin.md rule 5).
 //
 // RULE 3 IS NOT PERFORMED HERE. The live cross-check of manifest-listed members
 // against the currently published aggregate index is a SYNC-TIME obligation
@@ -192,7 +198,11 @@ VerifyPinResult verifyPin(String appRoot) {
     }
   }
 
-  // ---- Standalone evidence inputs: rule 2 (+ rule 5b for the checklist) -----
+  // ---- Standalone evidence inputs: rule 2 (per-file digest) -----------------
+  // The P2 client acceptance map, the P10 capability-scenario register, and the
+  // P1 avatar-state derivation table — each content-addressed by recomputed
+  // digest, identically to any other vendored member (no interim-checklist count
+  // check; rule 5 retired).
   final Object? evidence = doc['vendored_evidence_inputs'];
   if (evidence is! YamlList) {
     violations.add('[fatal] `vendored_evidence_inputs:` is missing or not a list');
@@ -209,16 +219,6 @@ VerifyPinResult verifyPin(String appRoot) {
       recorded: recorded,
       violations: violations,
     );
-
-    // rule 5b — the P10 checklist carries EXACTLY `expected_scenario_count`.
-    final Object? expected = e['expected_scenario_count'];
-    if (expected is int) {
-      _checkScenarioCount(
-        vendoredPath: vendored,
-        expected: expected,
-        violations: violations,
-      );
-    }
   }
 
   return VerifyPinResult(violations, checked);
@@ -255,26 +255,6 @@ int _checkDigest({
   return 1;
 }
 
-/// Load the vendored checklist and require its `scenarios:` list to carry
-/// EXACTLY [expected] entries (rule 5b — the offline count check).
-void _checkScenarioCount({
-  required String vendoredPath,
-  required int expected,
-  required List<String> violations,
-}) {
-  final File file = File(vendoredPath);
-  if (!file.existsSync()) return; // already reported by rule 2
-  final Object? doc = loadYaml(file.readAsStringSync());
-  final Object? scenarios = (doc is YamlMap) ? doc['scenarios'] : null;
-  final int count = (scenarios is YamlList) ? scenarios.length : -1;
-  if (count != expected) {
-    violations.add(
-      '[rule 5b] P10 capability checklist has $count scenario entries, '
-      'expected exactly $expected',
-    );
-  }
-}
-
 // ---------------------------------------------------------------------------
 // CLI
 // ---------------------------------------------------------------------------
@@ -287,7 +267,7 @@ void main(List<String> args) {
     stdout.writeln(
       'verify_pin: OK — gate (ii) content-addressed pin verified offline '
       '(${result.checkedFiles} vendored files recomputed; exact commit + '
-      'per-file SHA-256; v1.8 set enumerated; P10 count checked).',
+      'per-file SHA-256; v1.8 set enumerated).',
     );
     return;
   }

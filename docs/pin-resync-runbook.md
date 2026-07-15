@@ -33,20 +33,17 @@ sibling candidates.) This, in one pass:
 - re-vendors the **contract-v1.7 kernel** (23 manifest members + 3 non-manifest
   kernel files) and the **contract-v1.8 UI-profile** set into `assets/`, without
   rewriting either on-disk format;
-- re-vendors the two **standalone `vendored_evidence_inputs`** — the P2 client
-  acceptance map and the P10 interim capability checklist;
+- re-vendors the three **standalone `vendored_evidence_inputs`** byte-identically
+  from their openxFactory `source:` — the P2 client acceptance map, the P10
+  machine-readable capability-scenario register, and the P1 avatar-state
+  derivation table (no transcription/generation; the interim P10 checklist + its
+  sync-time title-match guard are RETIRED);
 - **cross-checks every `manifest_cross_checked: true` member's digest against the
   currently-published `contracts/manifest.yaml`** (the sync-time obligation, rule
   3) and resolves the current published **aggregate minor** into
   `verified_against_version`;
-- enforces the **P10 verbatim `#### Scenario:` title-match faithfulness guard** on
-  the 22-entry checklist against the transcription source (the transient
-  `openspec/changes/implement-avatar-client-lab/specs/avatar-client-lab/spec.md`
-  pre-archive; the promoted `openspec/specs/avatar-client-lab/spec.md`
-  post-archive) — a mismatch **fails the sync** and the checklist must be corrected
-  **before** pinning;
 - **bakes** the manifest-verified per-file SHA-256 for every pinned file and the
-  two evidence inputs into the pin in place.
+  three evidence inputs into the pin in place.
 
 ### 2. The aggregate-minor drift rule (never hard-code the minor)
 The published aggregate manifest minor **drifts between sessions** (it was
@@ -65,7 +62,8 @@ dart run packages/avc_contracts/tool/verify_pin.dart
 ```
 Expected: `OK` — rejects a tag-only/commit-less pin (rule 1), recomputes every
 vendored file's SHA-256 and fails on drift before any test (rule 2), requires the
-v1.8 set enumerated (rule 4), enforces the P10 exactly-22 count (rule 5b). It reads
+v1.8 set enumerated (rule 4). (Rule 5 — the interim P10 checklist count — is
+retired; the register is digest-checked by rule 2 like any other member.) It reads
 **no** manifest / upstream tree / network (offline law — the live manifest
 cross-check is the sync-time obligation from step 1, not a CI read).
 
@@ -102,29 +100,29 @@ dart run packages/avc_contracts/tool/evidence_completeness_gate.dart
   realization step (its manifest membership is added when the next additive bundle
   version is cut — research R8).
 
-## The P10 checklist retirement path
+## The P10 checklist retirement path — DONE (contract-v1.12)
 
-The interim 22-entry capability checklist
-(`assets/evidence-inputs/capability-scenarios-checklist.yaml`) + its **sync-time
-verbatim title-match faithfulness guard** is a **temporary** bridge (plan P10 —
-the machine-readable capability-scenario register has no owning upstream task yet;
-escalation). Retire it in this order when the upstream register lands:
+The interim 22-entry capability checklist + its **sync-time verbatim title-match
+faithfulness guard** was a temporary bridge while the machine-readable
+capability-scenario register had no owning upstream task. That register has now
+LANDED (`adopt-avatar-client-lab-candidates`) and the retirement is **complete**:
 
-1. Confirm the upstream **machine-readable capability-scenario register** (stable
-   per-scenario IDs for the 22) has landed and is pinnable (a bundle member or a
-   new standalone content-addressed input).
-2. `sync_contracts.dart` vendors + content-addresses the register in place of the
-   interim checklist (update `vendored_evidence_inputs[]` accordingly); the
-   register's machine-checked IDs make the sync-time title-match guard **redundant**
-   — drop the interim faithfulness guard from `sync_contracts.dart`.
-3. Gate ix(b) then resolves each of the 22 **per-scenario** (fixture/golden/named
-   successor) exactly as it does the inherited 42, instead of the interim
-   **digest + exactly-22-count** posture; update
-   `scenario_resolution_gate.dart` to consume the register's per-scenario
-   resolution and remove the "per-scenario resolution is the outstanding P10
-   register" tracked-gap note.
-4. Re-run steps 3–5. The `verify_pin` rule 5b exactly-22 count remains a cheap
-   invariant but is no longer the *only* capability-scenario check.
+1. The upstream **machine-readable capability-scenario register**
+   (`contracts/avatar-client-lab/capability-scenario-register.yaml` — 9
+   requirements / 22 scenarios, stable `ACL-*` ids, verbatim titles) landed and is
+   pinned as a standalone `vendored_evidence_inputs` entry
+   (`assets/evidence-inputs/capability-scenario-register.yaml`).
+2. `sync_contracts.dart` vendors it byte-identically from its `source:` (the P2
+   map is the pattern); the interim checklist asset, its pin entry, and the
+   sync-time title-match faithfulness guard are **removed**.
+3. Gate `ix(b)` (`scenario_resolution_gate.dart`) now **per-scenario-resolves** the
+   9/22 register (stable `ACL-*` id + recognized anchoring gate) alongside the
+   inherited 42, retiring the interim digest+exactly-22-count posture and the
+   "per-scenario resolution is the outstanding P10 register" tracked-gap note.
+4. `verify_pin`'s rule 5b (CI-time count) is **removed**; the register is
+   digest-checked by rule 2 like any other vendored member. The register's title
+   fidelity + counts are machine-checked upstream by
+   `validate-avatar-client.py::check_capability_scenario_register`.
 
 ## Notes
 

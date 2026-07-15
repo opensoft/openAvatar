@@ -11,13 +11,12 @@
 //   true`). Adds NO new impl surface: it replays the landed seed through the
 //   fixture transport and exercises the barrier via constructed frames.
 //
-//   LEASE/EPOCH-TAKEOVER HALF (SKIPPED — BLOCKED-on-P8): a stale `state_revision`
-//   / epoch MUST be fenced and a second concurrent instance denied. The takeover
-//   fixtures are NOT landed (drafted for factory handoff in T066 — never
-//   self-served). These assertions ARE authored (against the reducer's existing
-//   epoch/revision fencing invariants + the closed-default second-instance-denial
-//   policy) but are marked `skip: BLOCKED-on-P8` so they COMPILE yet do not run;
-//   un-skip when the P8 lease/epoch-takeover fixture lands upstream.
+//   LEASE/EPOCH-TAKEOVER HALF (RUNS — P8 fixtures landed at contract-v1.12): a
+//   stale `state_revision` / epoch MUST be fenced and a second concurrent instance
+//   denied. The P8 lease/epoch-takeover + snapshot-barrier fixtures LANDED upstream
+//   (adopt-avatar-client-lab-candidates) and are vendored, so these assertions —
+//   authored against the reducer's existing epoch/revision fencing invariants + the
+//   closed-default second-instance-denial policy — are now UN-SKIPPED and run.
 //
 // TDD posture: this suite uses ONLY landed symbols (the US1 reducer, transport,
 // loader, and selector), so it COMPILES and its recovery half PASSES against the
@@ -155,17 +154,12 @@ void main() {
   });
 
   // =========================================================================
-  // LEASE/EPOCH-TAKEOVER HALF — SKIPPED (BLOCKED-on-P8; no landed fixture,
-  // drafted T066). Authored against the reducer's existing epoch/revision
-  // fencing invariants; un-skip when the P8 takeover fixture lands upstream.
+  // LEASE/EPOCH-TAKEOVER HALF — RUNS (P8 lease/epoch-takeover + snapshot-barrier
+  // fixtures landed at contract-v1.12 and are vendored; un-skipped by
+  // adopt-avatar-client-lab-candidates task 6.1). Authored against the reducer's
+  // existing epoch/revision fencing invariants.
   // =========================================================================
-  const String kBlockedOnP8 =
-      'BLOCKED-on-P8: no landed lease/epoch-takeover fixture (drafted for '
-      'factory handoff in T066; never self-served). Takeover assertions are '
-      'authored against the reducer fencing invariants and un-skip when the P8 '
-      'fixture lands upstream.';
-
-  group('lease / epoch takeover (BLOCKED-on-P8 — skipped)', () {
+  group('lease / epoch takeover (P8 landed — runs)', () {
     test('a stale state_revision is FENCED — the incumbent snapshot survives', () {
       SessionState s = m0InitialSessionState();
       (s, _) = reduce(
@@ -182,7 +176,7 @@ void main() {
       );
       expect(s.stateRevision, 5, reason: 'a stale revision never regresses');
       expect(s, incumbent, reason: 'the incumbent state survives the takeover');
-    }, skip: kBlockedOnP8);
+    });
 
     test('a stale epoch is FENCED even under a HIGHER revision — a second '
         'concurrent instance is denied by default', () {
@@ -203,6 +197,6 @@ void main() {
       expect(s.sessionEpoch, 2, reason: 'a stale epoch is fenced');
       expect(s.stateRevision, 5, reason: 'the higher revision does not win');
       expect(s, incumbent, reason: 'the second concurrent instance is denied');
-    }, skip: kBlockedOnP8);
+    });
   });
 }

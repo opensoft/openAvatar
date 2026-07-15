@@ -1,13 +1,21 @@
 // sync_contracts.dart (T011) — the ONLY tool permitted to read a local
 // openxFactory checkout. It re-vendors the contract-v1.7 kernel semantic set +
 // the contract-v1.8 UI-profile set (byte-identically; neither on-disk format
-// rewritten — locked decision 6), vendors the two standalone evidence inputs
-// (the P2 client acceptance map; the GENERATED P10 22-capability checklist),
-// enforces the P10 sync-time verbatim `#### Scenario:` title-match faithfulness
-// guard, cross-checks every manifest-listed member against the currently
-// published contracts/manifest.yaml (resolving the aggregate minor at sync
-// time — NEVER hard-coded), and BAKES the exact 40-hex commit + per-file
-// SHA-256 digests into apps/avatar-client-lab/contract_pin.yaml.
+// rewritten — locked decision 6), byte-copies every standalone evidence input
+// from its openxFactory `source:` (the P2 client acceptance map, the P1 avatar-
+// state derivation table, and the P10 capability-scenario register — all
+// content-addressed by recomputed per-file SHA-256), cross-checks every
+// manifest-listed member against the currently published contracts/manifest.yaml
+// (resolving the aggregate minor at sync time — NEVER hard-coded), and BAKES the
+// exact 40-hex commit + per-file SHA-256 digests into
+// apps/avatar-client-lab/contract_pin.yaml.
+//
+// The interim P10 22-capability checklist (a spec transcription with a sync-time
+// verbatim `#### Scenario:` title-match faithfulness guard) is RETIRED: the
+// upstream machine-readable capability-scenario register now lands + is pinned as
+// a standalone evidence input, so it is vendored byte-identically like any other
+// source and the transcription/guard machinery is gone
+// (adopt-avatar-client-lab-candidates task 6.1; contract-pin.md rule 5).
 //
 // This tool is the SOLE computer/baker of the pin's digest values (locked
 // decision 3). T014 authored only the pin's NON-digest structure/provenance;
@@ -29,18 +37,10 @@
 // The openxFactory checkout is resolved from --openx, then $OPENXFACTORY_ROOT,
 // then by searching ancestors of the app root for openxFactory/contracts/manifest.yaml.
 
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:yaml/yaml.dart';
-
-/// The P10 transcription source loci (contract-pin.md §sync_contracts / rule 5a):
-/// the transient pre-archive delta first, the promoted post-archive spec as the
-/// fallback once the governing change archives.
-const String _preArchiveSpec =
-    'openspec/changes/implement-avatar-client-lab/specs/avatar-client-lab/spec.md';
-const String _postArchiveSpec = 'openspec/specs/avatar-client-lab/spec.md';
 
 /// The published aggregate manifest (its minor DRIFTS between sessions — never
 /// hard-code it; resolved from `contract_bundle_version` at sync time).
@@ -140,35 +140,25 @@ void _run(List<String> args) {
   }
 
   // ---- Standalone vendored evidence inputs (NOT bundle members) ------------
+  // Each is byte-copied from its openxFactory `source:` and content-addressed by
+  // recomputed per-file SHA-256 (the P2 client acceptance map is the pattern; the
+  // P1 avatar-state derivation table + the P10 capability-scenario register follow
+  // it). bundles[] stays exactly two (locked decision 3); none of these is a
+  // bundle member. No transcription/generation happens here (the interim P10
+  // checklist + its title-match faithfulness guard are retired — the pinned
+  // register is now the enumeration + fidelity source, machine-checked upstream by
+  // validate-avatar-client.py::check_capability_scenario_register).
   final YamlList evidence =
       _asList(pin['vendored_evidence_inputs'], 'vendored_evidence_inputs');
   for (final Object? e in evidence) {
     final YamlMap entry = _asMap(e, 'vendored_evidence_inputs[]');
     final String assetPath = _asString(entry['path'], 'vendored_evidence_inputs[].path');
-    final bool isChecklist = entry.containsKey('expected_scenario_count');
-
-    final List<int> bytes;
-    if (isChecklist) {
-      // P10: GENERATE the checklist by transcribing the spec's `#### Scenario:`
-      // titles (transcription lives INSIDE this tool — never by hand), and
-      // enforce the sync-time verbatim title-match faithfulness guard BEFORE
-      // any pinning happens.
-      final int expected =
-          _asInt(entry['expected_scenario_count'], 'expected_scenario_count');
-      bytes = _generateAndGuardChecklist(ctx.openxRoot, commit, expected);
-      stdout.writeln(
-        'sync_contracts: P10 checklist GENERATED + faithfulness guard PASSED '
-        '($expected scenarios)',
-      );
-    } else {
-      // P2: copy the client acceptance map byte-identically from openxFactory.
-      final String source = _asString(entry['source'], 'vendored_evidence_inputs[].source');
-      final File src = File('${ctx.openxRoot}/$source');
-      if (!src.existsSync()) {
-        throw _SyncFailure('evidence source missing in openxFactory: $source');
-      }
-      bytes = src.readAsBytesSync();
+    final String source = _asString(entry['source'], 'vendored_evidence_inputs[].source');
+    final File src = File('${ctx.openxRoot}/$source');
+    if (!src.existsSync()) {
+      throw _SyncFailure('evidence source missing in openxFactory: $source');
     }
+    final List<int> bytes = src.readAsBytesSync();
     _vendorBytes('${ctx.appRoot}/$_assetsPkgRel/$assetPath', bytes);
     digestByPinPath[assetPath] = sha256.convert(bytes).toString();
     vendoredCount++;
@@ -188,105 +178,6 @@ void _run(List<String> args) {
     '${digestByPinPath.length} digests into contract_pin.yaml.',
   );
 }
-
-// ---------------------------------------------------------------------------
-// P10 checklist generation + faithfulness guard
-// ---------------------------------------------------------------------------
-
-/// Extract the ordered `#### Scenario:` titles from the promoted capability
-/// spec (pre-archive locus first, post-archive fallback), GENERATE the checklist
-/// asset, and enforce the verbatim title-match guard. Returns the checklist
-/// bytes; throws (failing the whole sync before any pinning) on any mismatch.
-List<int> _generateAndGuardChecklist(String openxRoot, String commit, int expected) {
-  final _SpecSource spec = _resolveSpecSource(openxRoot);
-  final List<String> sourceTitles = _scenarioTitles(spec.text);
-
-  // Faithfulness guard, part 1 — exactly the expected count at the source.
-  if (sourceTitles.length != expected) {
-    throw _SyncFailure(
-      'P10 guard: source `#### Scenario:` count is ${sourceTitles.length}, '
-      'expected $expected (locus: ${spec.locus})',
-    );
-  }
-
-  final String yamlText = _renderChecklistYaml(spec.locus, expected, sourceTitles);
-  final List<int> bytes = utf8.encode(yamlText);
-
-  // Faithfulness guard, part 2 — re-parse the GENERATED checklist and require a
-  // verbatim, ordered title-match against the source scenario set. This proves
-  // the transcription round-tripped intact (escaping/ordering) before pinning.
-  final YamlMap parsed = _asMap(loadYaml(yamlText), 'generated checklist');
-  final YamlList scenarios = _asList(parsed['scenarios'], 'checklist.scenarios');
-  final List<String> checklistTitles = <String>[
-    for (final Object? s in scenarios) _asString(_asMap(s, 'scenario')['title'], 'title'),
-  ];
-  if (checklistTitles.length != expected) {
-    throw _SyncFailure(
-      'P10 guard: generated checklist has ${checklistTitles.length} entries, '
-      'expected $expected',
-    );
-  }
-  for (var i = 0; i < expected; i++) {
-    if (checklistTitles[i] != sourceTitles[i]) {
-      throw _SyncFailure(
-        'P10 guard: title mismatch at entry ${i + 1}\n'
-        '  source   : "${sourceTitles[i]}"\n'
-        '  checklist: "${checklistTitles[i]}"',
-      );
-    }
-  }
-  return bytes;
-}
-
-/// Resolve the transcription source: the transient pre-archive delta first, the
-/// promoted post-archive spec as the fallback.
-_SpecSource _resolveSpecSource(String openxRoot) {
-  for (final String rel in <String>[_preArchiveSpec, _postArchiveSpec]) {
-    final File f = File('$openxRoot/$rel');
-    if (f.existsSync()) {
-      return _SpecSource(rel, f.readAsStringSync());
-    }
-  }
-  throw _SyncFailure(
-    'P10 transcription source not found (neither pre-archive "$_preArchiveSpec" '
-    'nor post-archive "$_postArchiveSpec")',
-  );
-}
-
-/// The ordered titles of every `#### Scenario:` heading in the spec text.
-List<String> _scenarioTitles(String specText) {
-  final RegExp re = RegExp(r'^#### Scenario:[ \t]*(.+?)[ \t]*$', multiLine: true);
-  return <String>[for (final RegExpMatch m in re.allMatches(specText)) m.group(1)!];
-}
-
-/// Deterministic YAML rendering of the interim checklist. Titles are emitted as
-/// double-quoted scalars (backslash + quote escaped) so any punctuation is safe.
-String _renderChecklistYaml(String sourceLocus, int expected, List<String> titles) {
-  final StringBuffer b = StringBuffer()
-    ..writeln('schema_version: 1')
-    ..writeln('kind: avatar-client-lab-capability-scenarios-checklist')
-    ..writeln('# GENERATED by sync_contracts.dart (T011) — DO NOT HAND-EDIT.')
-    ..writeln('#')
-    ..writeln('# Interim P10 evidence input: the 22 avatar-client-lab capability')
-    ..writeln('# scenarios, transcribed at SYNC TIME from the promoted capability')
-    ..writeln("# spec's `#### Scenario:` titles by the only tool permitted to read a")
-    ..writeln('# local openxFactory checkout. sync_contracts enforces a verbatim')
-    ..writeln('# title-match faithfulness guard against the source BEFORE pinning; at')
-    ..writeln('# CI, verify_pin / gate ix checks ONLY the pinned digest + this')
-    ..writeln('# exactly-$expected count (never transcription fidelity, never the')
-    ..writeln('# openxFactory spec). Retired once the P10 machine-readable register')
-    ..writeln('# lands upstream.')
-    ..writeln('source: $sourceLocus')
-    ..writeln('expected_scenario_count: $expected')
-    ..writeln('scenarios:');
-  for (final String t in titles) {
-    b.writeln('  - title: "${_yamlDoubleQuoteEscape(t)}"');
-  }
-  return b.toString();
-}
-
-String _yamlDoubleQuoteEscape(String s) =>
-    s.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
 
 // ---------------------------------------------------------------------------
 // Pin baking (structure-preserving)
@@ -497,12 +388,6 @@ void _vendorBytes(String targetPath, List<int> bytes) {
   target.writeAsBytesSync(bytes);
 }
 
-class _SpecSource {
-  _SpecSource(this.locus, this.text);
-  final String locus;
-  final String text;
-}
-
 class _SyncFailure implements Exception {
   _SyncFailure(this.message);
   final String message;
@@ -521,9 +406,4 @@ YamlList _asList(Object? v, String what) {
 String _asString(Object? v, String what) {
   if (v is String) return v;
   throw _SyncFailure('$what: expected a string, got ${v.runtimeType}');
-}
-
-int _asInt(Object? v, String what) {
-  if (v is int) return v;
-  throw _SyncFailure('$what: expected an int, got ${v.runtimeType}');
 }
