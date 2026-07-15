@@ -1,6 +1,21 @@
-/// ui_kit — FLUTTER widget package (Phase 1 scaffold).
+/// ui_kit — FLUTTER widget package.
 ///
-/// Governed-action cards, effect-bound confirmation, the untrusted-content
-/// sanitizer, and the accessibility primitives land in later phases (T059+).
-/// This placeholder keeps the package importable and the workspace analyzable.
+/// Public surface (US3 / F2):
+///   * `governed_action_card.dart` — the governed-action card rendering
+///     canonical intent/approval/outcome ONLY (T059);
+///   * `outcome_view.dart` — denial/failure/cancellation + handoff-scope-no-token
+///     rendering via the outcome/fallback slots (T060);
+///   * `effect_bound_confirmation.dart` — the effect-bound confirmation modal
+///     (structured value bound to the exact effect; F2 modal a11y) (T061);
+///   * `sanitizer.dart` — the untrusted-content sanitizer + `SafeText` (T062).
+///
+/// The accessibility primitives (T083) land in US5. This package declares only
+/// `flutter` (no `avc_contracts`/`avc_session`/`yaml`) — every widget is
+/// self-contained; the app maps its reducer view-state onto these plain models
+/// at the call site.
 library;
+
+export 'effect_bound_confirmation.dart';
+export 'governed_action_card.dart';
+export 'outcome_view.dart';
+export 'sanitizer.dart';
