@@ -1,5 +1,6 @@
-// The M0 static avatar renderer — `LightweightPortraitAvatar` (T040 — US1 / M0;
-// contracts/avatar-view.md § v1 implementations).
+// The `LightweightPortraitAvatar` renderer — the six-state avatar leaf (T040
+// static baseline → T070 the full six-state, phase-driven renderer; US4 / F3;
+// contracts/avatar-view.md § v1 implementations + § Obligations).
 //
 // A PURE-Dart `CustomPainter` avatar: NO assets, NO network, non-photorealistic.
 // It implements the [AvatarView] leaf seam — given an [AvatarInput] (a state
@@ -7,24 +8,33 @@
 // renderer OWNS NO CLOCK: the animation `phase` is INJECTED via the input, so a
 // golden is frame-exact.
 //
-// M0 SCOPE: a STATIC rest frame only — the injected `phase` does not yet drive
-// motion (US4 / T071 wires the phase-driven idle/speak motion). The rest frame
-// is therefore identical whether or not `reducedMotion` is set; the reduced-
-// motion obligation (a single static frame, phase ignored) is already satisfied
-// by construction and is the renderer-swap golden contract's static-frame leg.
+// SHARED SEAM (T072). The renderer decides NOTHING that the renderer-swap golden
+// contract must preserve on its own: it resolves an [AvatarFrameSpec] via
+// [resolveAvatarFrame] and paints exactly that. So the (1) derived-state selector
+// wiring, (2) per-state non-color cue, and (3) reduced-motion static frame are the
+// SHARED seam's decisions, and a later renderer (Rive/text) substituted behind the
+// interface preserves them by construction (FR-022).
 //
-// NON-COLOR CUE (avatar-view.md § Obligations): every one of the six states
-// carries a DISTINCT non-color cue — a distinct glyph/shape drawn in the shared
-// ink colour — IN ADDITION to a per-state hue, so the state is legible without
-// relying on colour (accessibility). The six cues are: listening = an attentive
-// arc ("ear"); thinking = a rising three-dot ellipsis; speaking = an open mouth;
-// interrupted = a two-bar pause; blocked = a barred slash; handoff = a forward
-// exchange arrow.
+// MOTION (T070): the INJECTED `effectivePhase` drives per-state idle/speak motion
+// (a pure function of phase — deterministic, no ticker). Under reduced motion the
+// frame spec pins `effectivePhase` to `0.0` and marks `staticRestFrame`, so the
+// avatar presents a SINGLE static rest frame that ignores the phase (FR-021).
+//
+// NON-COLOR CUE (avatar-view.md § Obligations; FR-029): every one of the six
+// states carries a DISTINCT non-color cue — a distinct glyph/shape/motion drawn in
+// the shared ink colour — IN ADDITION to a per-state hue, so the state is legible
+// without relying on colour (accessibility). The cue IDENTITY is the shared
+// [avatarNonColorCue]; this renderer paints that cue's shape. The six cues:
+// listening = an attentive arc ("ear"); thinking = a rising three-dot ellipsis;
+// speaking = an open mouth (aperture phase-driven); interrupted = a two-bar pause;
+// blocked = a barred "no entry" ring; handoff = a forward exchange arrow.
 //
 // Purity note: this is a FLUTTER package (it imports the widget layer) — the
 // pure/Flutter split forbids the reverse, not this. It reads no clock, draws no
-// entropy, and opens no socket.
+// entropy (`sin`/`cos` over the injected phase are pure), and opens no socket.
 library;
+
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
@@ -32,9 +42,8 @@ import 'package:avc_session/derive_avatar_state.dart' show AvatarPresentationSta
 
 import 'avatar_view.dart';
 
-/// The pure-Dart `CustomPainter` avatar (M0 static rest frame). Stateless and
-/// const-constructible; the app owns any animation controller and injects the
-/// phase through [AvatarInput].
+/// The pure-Dart `CustomPainter` avatar. Stateless and const-constructible; the
+/// app owns any animation controller and injects the phase through [AvatarInput].
 class LightweightPortraitAvatar implements AvatarView {
   const LightweightPortraitAvatar();
 
@@ -47,7 +56,9 @@ class LightweightPortraitAvatar implements AvatarView {
       container: true,
       label: input.semanticsLabel,
       child: CustomPaint(
-        painter: _PortraitPainter(input),
+        // Resolve the renderer-independent frame once (selector + cue + effective
+        // phase + static-frame decision) — the shared seam, not this renderer.
+        painter: _PortraitPainter(input, resolveAvatarFrame(input)),
         // Fill the region the shell hands the avatar_stage; the shell owns the
         // bounded box so the painted frame is deterministic for a given size.
         size: Size.infinite,
@@ -76,19 +87,22 @@ const Color _ink = Color(0xFFF4F4F2);
 /// The face/head fill (a neutral non-photorealistic silhouette).
 const Color _face = Color(0xFFE7E3DA);
 
-/// Paints the non-photorealistic M0 rest frame for one derived avatar state.
+/// Paints the non-photorealistic frame for one resolved avatar frame spec.
 class _PortraitPainter extends CustomPainter {
-  const _PortraitPainter(this.input);
+  const _PortraitPainter(this.input, this.spec);
 
   /// The full derived input (state + opaque intensity/phase/style + a11y label).
-  /// Held whole so [shouldRepaint] is a single value comparison (AvatarInput has
-  /// value equality) — this is the seam where the INJECTED phase would drive
-  /// motion in US4.
+  /// Held for value equality in [shouldRepaint].
   final AvatarInput input;
+
+  /// The renderer-independent resolved frame (shared seam) — carries the derived
+  /// state, the per-state cue, the effective (motion vs static-pinned) phase, and
+  /// the static-rest-frame flag. This is the ONLY thing this renderer paints.
+  final AvatarFrameSpec spec;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final AvatarPresentationState state = input.derivedState;
+    final AvatarPresentationState state = spec.state;
     final Color hue = _stateHue[state] ?? _stateHue[AvatarPresentationState.blocked]!;
 
     final double w = size.width;
@@ -117,10 +131,15 @@ class _PortraitPainter extends CustomPainter {
     canvas.drawCircle(center.translate(eyeDx, -eyeDy), eyeR, eyePaint);
 
     // The distinct per-state non-color cue, drawn in the shared ink colour.
-    // `intensity` deterministically modulates the cue scale within a fixed
-    // band so the cue reads as more/less energetic without changing its shape.
+    // `intensity` deterministically modulates the cue scale within a fixed band;
+    // the INJECTED `effectivePhase` (pinned to 0.0 under reduced motion) drives
+    // the per-state motion — a pure function of phase, so the frame is exact.
     final double cueScale = 0.85 + 0.30 * input.intensity.clamp(0.0, 1.0);
-    _paintCue(canvas, center, headR, field, cueScale, state);
+    // A single 0..1 oscillator over the injected phase (0 at a static rest frame).
+    final double osc = spec.staticRestFrame
+        ? 0.0
+        : 0.5 - 0.5 * math.cos(2 * math.pi * spec.effectivePhase);
+    _paintCue(canvas, center, headR, field, cueScale, osc, state);
   }
 
   void _paintCue(
@@ -129,6 +148,7 @@ class _PortraitPainter extends CustomPainter {
     double headR,
     double field,
     double scale,
+    double osc,
     AvatarPresentationState state,
   ) {
     final Paint ink = Paint()
@@ -144,23 +164,26 @@ class _PortraitPainter extends CustomPainter {
 
     switch (state) {
       case AvatarPresentationState.listening:
-        // Non-color cue: an attentive listening arc ("ear") to the leading side.
+        // Non-color cue (shape): an attentive listening arc ("ear"). The arc
+        // sweep breathes gently with the phase (idle motion).
         final double r = headR * 1.28 * scale;
         final Rect arcRect = Rect.fromCircle(center: center, radius: r);
-        canvas.drawArc(arcRect, -0.9, 1.8, false, ink);
+        canvas.drawArc(arcRect, -0.9, 1.8 + 0.25 * osc, false, ink);
       case AvatarPresentationState.thinking:
-        // Non-color cue: a rising three-dot ellipsis above the head.
+        // Non-color cue (glyph): a rising three-dot ellipsis above the head. The
+        // dots lift with the phase (a "thinking" rise).
         final double dot = headR * 0.16 * scale;
         final double baseY = center.dy - headR * 1.35;
         for (int i = 0; i < 3; i++) {
           final double dx = (i - 1) * headR * 0.5;
-          final double dy = baseY - i * headR * 0.16;
+          final double dy = baseY - i * headR * 0.16 - osc * headR * 0.12;
           canvas.drawCircle(Offset(center.dx + dx, dy), dot, inkFill);
         }
       case AvatarPresentationState.speaking:
-        // Non-color cue: an open mouth (filled) on the lower face.
+        // Non-color cue (motion): an open mouth (filled) whose aperture animates
+        // with the injected phase — the phase-driven speak motion.
         final double mw = headR * 0.7 * scale;
-        final double mh = headR * 0.42 * scale;
+        final double mh = headR * (0.22 + 0.30 * osc) * scale;
         final Rect mouth = Rect.fromCenter(
           center: center.translate(0, headR * 0.42),
           width: mw,
@@ -168,7 +191,8 @@ class _PortraitPainter extends CustomPainter {
         );
         canvas.drawOval(mouth, inkFill);
       case AvatarPresentationState.interrupted:
-        // Non-color cue: a two-bar pause glyph above the head.
+        // Non-color cue (glyph): a two-bar pause glyph above the head (still —
+        // an interruption holds; no idle motion).
         final double barH = headR * 0.8 * scale;
         final double barW = headR * 0.22 * scale;
         final double gap = headR * 0.26;
@@ -186,7 +210,8 @@ class _PortraitPainter extends CustomPainter {
           );
         }
       case AvatarPresentationState.blocked:
-        // Non-color cue: a barred circle (a "no entry" barrier) over the head.
+        // Non-color cue (shape): a barred ring (a "no entry" barrier) over the
+        // head — a shape, so it reads without the red hue.
         final double r = headR * 1.15 * scale;
         canvas.drawCircle(center, r, ink);
         final double d = r * 0.72;
@@ -196,7 +221,8 @@ class _PortraitPainter extends CustomPainter {
           ink,
         );
       case AvatarPresentationState.handoff:
-        // Non-color cue: a forward exchange arrow (scope handed on; no token).
+        // Non-color cue (glyph): a forward exchange arrow (scope handed on; no
+        // token).
         final double len = headR * 1.5 * scale;
         final double y = center.dy + headR * 1.35;
         final Offset start = Offset(center.dx - len / 2, y);
@@ -209,5 +235,6 @@ class _PortraitPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_PortraitPainter oldDelegate) => oldDelegate.input != input;
+  bool shouldRepaint(_PortraitPainter oldDelegate) =>
+      oldDelegate.input != input || oldDelegate.spec != spec;
 }

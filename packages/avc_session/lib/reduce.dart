@@ -54,6 +54,13 @@ const Set<String> _recognizedAuthoritativeEvents = <String>{
   'media_authorized',
   'media_revoked',
   'consent_withdrawn',
+  // A consent-withdrawal spelled `revocation` (the P6 seed's authored terminal) —
+  // handled identically to `media_revoked`/`consent_withdrawn`.
+  'revocation',
+  // A user command accepted for processing (the `thinking` leg of the six-state
+  // arc, P3). Authoritative but non-transitional to authority: it only advances
+  // the presentation projection under an already-open media gate.
+  'command_accepted',
   'handoff_initiated',
   'lifecycle_transition',
 };
@@ -227,10 +234,27 @@ const Set<String> _forbiddenPayloadKeys = <String>{
             viewState: ns.viewState.copyWith(mediaState: 'capture_authorized'),
           );
         }
+      case 'command_accepted':
+        // The user's text is accepted for processing → the avatar is `thinking`.
+        // Only reflected under an OPEN media gate + HEALTHY control (this event
+        // asserts no authority itself; a weakened gate never advances the arc).
+        if (ns.mediaAuthorized &&
+            ns.viewState.controlState == ControlState.healthy) {
+          ns = ns.copyWith(
+            viewState: ns.viewState.copyWith(mediaState: 'processing'),
+          );
+        }
       case 'media_revoked':
       case 'consent_withdrawn':
+      case 'revocation':
         // Revocation bound: terminate the media leg on the withdrawal frame
         // (sequence delta 0 ≤ the fixed bound) to a credential-free terminal.
+        // A healthy-control authored revocation is a CLEAN terminal, not a
+        // control failure — `control_state` is untouched (stays healthy), the
+        // media leg goes to the `revoked` presentation terminal, capture stops
+        // (the barrier clears), and media-gated governed commands disable. The
+        // avatar leaves `speaking` to the `listening` baseline, NOT `blocked`
+        // (P6 nuance — data-model §6 / spec Edge Cases; Clarifications Q3).
         ns = ns.copyWith(
           mediaAuthorized: false,
           viewState: ns.viewState.copyWith(
@@ -251,6 +275,24 @@ const Set<String> _forbiddenPayloadKeys = <String>{
         ns = ns.copyWith(viewState: ns.viewState.copyWith(handoff: true));
       default:
         // Recognized but not specifically interpreted → cursor-advance only.
+        break;
+    }
+  } else {
+    // Observation-class events carry NO authority — they never drive an
+    // authoritative transition (producer-authority guard). They MAY advance the
+    // presentation projection under an already-open media gate.
+    switch (f.eventType) {
+      case 'transcript_segment':
+        // A streamed response segment = the agent `speaking`. Only reflected
+        // under an OPEN media gate + HEALTHY control (a weakened media gate never
+        // enables speech — session-core.md); otherwise ignored (cursor-advance).
+        if (ns.mediaAuthorized &&
+            ns.viewState.controlState == ControlState.healthy) {
+          ns = ns.copyWith(
+            viewState: ns.viewState.copyWith(mediaState: 'speaking'),
+          );
+        }
+      default:
         break;
     }
   }

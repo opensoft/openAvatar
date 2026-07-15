@@ -123,3 +123,138 @@ class AvatarInput {
       'AvatarInput(${derivedState.name}, intensity: $intensity, '
       'phase: $phase, reducedMotion: $reducedMotion)';
 }
+
+// ===========================================================================
+// The renderer-independent presentation seam (T072 — US4 / F3; FR-021/FR-022;
+// contracts/avatar-view.md § Renderer-swap golden contract).
+//
+// The three elements the renderer-swap golden contract MUST preserve — the
+// derived-state selector wiring, the per-state non-color cue, and the
+// reduced-motion static frame — live HERE, in a shared value seam every renderer
+// consumes, NOT inside any one renderer. That shared-ness IS the FR-022
+// guarantee: substituting a different `AvatarView` behind the interface cannot
+// silently void them because it resolves the SAME [AvatarFrameSpec] from the SAME
+// [AvatarInput]. The seam is a pure value query — no clock, no widget, no
+// authority — so a golden over the resolved frame is frame-exact.
+// ===========================================================================
+
+/// A NON-COLOR channel a per-state cue is carried on — never hue. A cue is
+/// distinguishable without colour (accessibility, FR-029/SC-006): by its shape,
+/// a glyph, or its motion. Deliberately has no `color` member so a cue can never
+/// be satisfied by hue alone.
+enum AvatarCueChannel { shape, glyph, motion }
+
+/// A per-state non-color cue: a stable [id] + the non-color [channel] it lives
+/// on. Carries NO colour field by construction (FR-029) — "distinct cue" is a
+/// property of the `id`, never a hue. Immutable with value equality.
+@immutable
+class AvatarCue {
+  const AvatarCue({required this.id, required this.channel});
+
+  /// A stable, per-state cue identifier (unique across the six states).
+  final String id;
+
+  /// The non-color channel the cue is carried on (shape | glyph | motion).
+  final AvatarCueChannel channel;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AvatarCue && other.id == id && other.channel == channel;
+
+  @override
+  int get hashCode => Object.hash(id, channel);
+
+  @override
+  String toString() => 'AvatarCue($id, ${channel.name})';
+}
+
+/// The per-state non-color cue — the SINGLE source of truth every renderer
+/// consumes (the v1 `LightweightPortraitAvatar`, the later text/Rive renderers).
+/// Pure and deterministic: the same state always yields the same cue. Each of the
+/// six states carries a DISTINCT cue (no two share an `id`), so the state is
+/// legible on a colour-blind or greyscale surface (FR-029).
+AvatarCue avatarNonColorCue(AvatarPresentationState state) {
+  switch (state) {
+    case AvatarPresentationState.listening:
+      // An attentive listening arc ("ear") to the leading side.
+      return const AvatarCue(id: 'listening.attentive_arc', channel: AvatarCueChannel.shape);
+    case AvatarPresentationState.thinking:
+      // A rising three-dot ellipsis above the head.
+      return const AvatarCue(id: 'thinking.rising_ellipsis', channel: AvatarCueChannel.glyph);
+    case AvatarPresentationState.speaking:
+      // An open mouth whose aperture animates with the injected phase.
+      return const AvatarCue(id: 'speaking.open_mouth', channel: AvatarCueChannel.motion);
+    case AvatarPresentationState.interrupted:
+      // A two-bar pause glyph.
+      return const AvatarCue(id: 'interrupted.pause_bars', channel: AvatarCueChannel.glyph);
+    case AvatarPresentationState.blocked:
+      // A barred "no entry" ring — a distinct shape, not merely a red hue.
+      return const AvatarCue(id: 'blocked.barred_ring', channel: AvatarCueChannel.shape);
+    case AvatarPresentationState.handoff:
+      // A forward exchange arrow (scope handed on; carries no token).
+      return const AvatarCue(id: 'handoff.exchange_arrow', channel: AvatarCueChannel.glyph);
+  }
+}
+
+/// The renderer-independent RESOLVED frame — the exact presentation every
+/// renderer paints for a given [AvatarInput]. Carries the derived [state], the
+/// per-state [cue], the [effectivePhase] (the injected phase under motion; PINNED
+/// to `0.0` under reduced motion), and [staticRestFrame] (true iff reduced
+/// motion). Immutable with value equality, so a swap that resolves an equal frame
+/// spec is provably equivalent.
+@immutable
+class AvatarFrameSpec {
+  const AvatarFrameSpec({
+    required this.state,
+    required this.cue,
+    required this.effectivePhase,
+    required this.staticRestFrame,
+  });
+
+  /// The derived avatar presentation state (the selector wiring — always
+  /// `input.derivedState`, never re-derived here).
+  final AvatarPresentationState state;
+
+  /// The per-state non-color cue ([avatarNonColorCue] of [state]).
+  final AvatarCue cue;
+
+  /// The phase the renderer animates to: `input.phase` under motion, PINNED to
+  /// `0.0` under reduced motion (the injected phase is ignored → a static frame).
+  final double effectivePhase;
+
+  /// True iff [AvatarInput.reducedMotion] — the renderer presents a single static
+  /// rest frame and ignores the phase (avatar-view.md § Obligations).
+  final bool staticRestFrame;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AvatarFrameSpec &&
+      other.state == state &&
+      other.cue == cue &&
+      other.effectivePhase == effectivePhase &&
+      other.staticRestFrame == staticRestFrame;
+
+  @override
+  int get hashCode => Object.hash(state, cue, effectivePhase, staticRestFrame);
+
+  @override
+  String toString() =>
+      'AvatarFrameSpec(${state.name}, ${cue.id}, phase: $effectivePhase, '
+      'static: $staticRestFrame)';
+}
+
+/// Resolve the renderer-independent [AvatarFrameSpec] from an [AvatarInput]. This
+/// is the ONE place the three renderer-swap-contract elements are decided:
+/// (1) the derived-state selector wiring (`input.derivedState`), (2) the per-state
+/// non-color cue ([avatarNonColorCue]), and (3) the reduced-motion static frame
+/// (phase pinned to `0.0`). Pure — no clock, no widget, no authority.
+AvatarFrameSpec resolveAvatarFrame(AvatarInput input) {
+  final bool staticRest = input.reducedMotion;
+  return AvatarFrameSpec(
+    state: input.derivedState,
+    cue: avatarNonColorCue(input.derivedState),
+    // Reduced motion IGNORES the injected phase → a single static rest frame.
+    effectivePhase: staticRest ? 0.0 : input.phase,
+    staticRestFrame: staticRest,
+  );
+}
