@@ -104,25 +104,43 @@ prune them upstream without reopening §4.
 
 ## 6. What is NOT excepted (renderer-agnostic; qualification is desktop-gated, not a web AA claim)
 
-Renderer-agnostic, pixel-level criteria are **not** excepted here, because the
-per-criterion CanvasKit root causes in §3 (partial semantics layer,
+Renderer-agnostic pixel- and layout-level criteria are **not** excepted here,
+because the per-criterion CanvasKit root causes in §3 (partial semantics layer,
 non-equivalent AT surface) do not apply to them — CanvasKit paints the same
-pixels regardless of the AT surface. In particular, text and non-text
-**contrast** (WCAG 1.4.3 / 1.4.11) and **zoom/reflow at 400%** without loss of
-authoritative status (1.4.4 / 1.4.10) are rendering properties whose
-qualification remains **desktop-gated**, the same as every other baseline
-capability in this register: met by the high-contrast theme (text ≥ 7:1,
-non-text UI/graphics ≥ 4.5:1 — FR-027) and exercised by gate (v)'s in-process
-semantics-tree assertion on Windows desktop; **reduced motion** (`reduced_motion`
-collapse to a single static rest frame — FR-021) is likewise desktop-gated.
-Excluding these four criteria from the exception set is a statement about
-*why* (the §3 CanvasKit root causes don't apply to a paint-path property) —
-it is **not an AA conformance claim (FR-041)** that they hold or pass on web,
-and no such claim is made here or anywhere else in this register. They also
-run as part of the non-gating web smoke (§2), but that smoke result carries
-no gating or conformance weight on web; they are excluded from this
-register's excepted set deliberately, so the register neither under- nor
-over-claims.
+pixels, and lays out the same geometry, regardless of the AT surface. Two
+distinct classes fall here; both are **desktop-gated** and neither is an AA
+claim:
+
+- **Contrast** — text and non-text **contrast** (WCAG 1.4.3 / 1.4.11) is a
+  **paint-path (pixel) property**: met by the high-contrast theme (text ≥ 7:1,
+  non-text UI/graphics ≥ 4.5:1 — FR-027) on the qualified Windows-desktop
+  platform, and **locked by the gate (iv) golden** — a frame-exact pixel
+  assertion that runs on the **Linux CI job only** (FR-039; locked decision 5).
+  (FR-029 likewise locks the per-state non-color cues to that gate (iv)
+  golden.)
+- **Zoom / reflow at 400%** — resize-text and reflow (WCAG 1.4.4 / 1.4.10)
+  without loss of authoritative status is a **layout property**, not a
+  contrast-theme property: it is qualified against **FR-023** (the shell is
+  responsive from compact to kiosk, `textScaler`-aware, and reflows at 400%
+  zoom) and **FR-030** (the measurable pass — at 400% zoom every string renders
+  with no truncation, clipping, or overlap and every region stays reachable
+  with no loss of authoritative status). It is desktop-gated as a layout/reflow
+  assertion; it is **not** "met by the high-contrast theme" and is **not** a
+  golden-locked pixel ratio.
+
+Neither class is exercised by **gate (v)'s in-process semantics-tree
+assertion** — that assertion carries labels, roles, and states and cannot
+itself measure a contrast ratio or a reflowed layout's pixel geometry.
+**Reduced motion** (`reduced_motion` collapse to a single static rest frame —
+FR-021) is likewise desktop-gated (its static rest frame is the gate (iv)
+renderer-swap golden). Excluding these four criteria (1.4.3 / 1.4.11 / 1.4.4 /
+1.4.10) from the exception set is a statement about *why* (the §3 CanvasKit
+root causes don't apply to a paint-path or layout property) — it is **not an
+AA conformance claim (FR-041)** that they hold or pass on web, and no such
+claim is made here or anywhere else in this register. They also run as part of
+the non-gating web smoke (§2), but that smoke result carries no gating or
+conformance weight on web; they are excluded from this register's excepted set
+deliberately, so the register neither under- nor over-claims.
 
 ## 7. CI enforcement (both directions of SC-012)
 
