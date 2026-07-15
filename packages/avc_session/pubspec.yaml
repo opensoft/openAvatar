@@ -9,6 +9,26 @@ resolution: workspace
 environment:
   sdk: ^3.12.0
 
+dependencies:
+  # The sealed AVC envelopes (T018) the ordered `InboundFrame` union is built on
+  # (data-model §3; T035): `Avc04EventFrame.fromEnvelope(SessionEvent)` /
+  # `Avc12SnapshotFrame.fromEnvelope(StateSnapshot)` are the live-transport seam
+  # (SC-011). avc_contracts is PURE Dart (no Flutter, no forbidden APIs), so this
+  # lib-level edge keeps the pure/deterministic split; it is a workspace-internal
+  # sibling resolved by path (no published version → does not move the lock).
+  avc_contracts: any
+
 dev_dependencies:
   lints: ^5.0.0
   test: ^1.25.0
+  # Test-only sibling seam for the US1 reducer suites (T029–T032). The M0
+  # replay-determinism test (m0_replay_test.dart / T031) drives the REAL
+  # fixture-replay transport (avc_adapters_fixture) rather than ad-hoc YAML
+  # traversal. Workspace-internal sibling — resolves from the pub workspace (no
+  # published version). NB: avc_adapters_fixture depends on avc_session — this is
+  # a DEV-only back-reference (never a runtime/lib edge), resolved holistically
+  # by the workspace.
+  avc_adapters_fixture: any
+  # Exact-pinned to the shared root lockfile (matches avc_contracts) so promoting
+  # it here does not move the lock.
+  yaml: 3.1.3

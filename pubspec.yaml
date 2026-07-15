@@ -94,12 +94,23 @@ melos:
         authoritative; this is a conformance mirror proven by replay (PO RULING 1).
       run: dart run packages/avc_contracts/tool/afuv_conformance.dart
 
+    gate-replay-determinism:
+      description: >
+        Gate (iii) replay_determinism (T043) — replays EVERY canonical vendored
+        deterministic seed TWICE through the M0 replay path (m0FramesFromSeed →
+        FixtureScenarioTransport on a VirtualClock → foldTransport) and asserts the
+        two folds are BYTE-IDENTICAL (SC-001 / AFU-008-S01). Any divergence is a
+        determinism bug — fix the bug, never widen a tolerance; exits non-zero.
+        Offline, platform-agnostic.
+      run: dart run packages/avc_session/tool/replay_determinism.dart
+
     ci:
       description: >
         Offline gate aggregate (Phase 1 scaffold; grows to the nine gates in
         T100). Runs analyze + import-split guard + determinism guard + gate (ii)
         verify_pin (FIRST gate) + gate (i) BOTH lanes (Lane 1 schema-conformance,
-        Lane 2 AFUV semantic-conformance) + pure tests.
+        Lane 2 AFUV semantic-conformance) + gate (iii) replay_determinism + pure
+        tests.
       steps:
         - analyze
         - guard-import-split
@@ -107,4 +118,5 @@ melos:
         - gate-verify-pin
         - gate-schema-conformance
         - gate-afuv-conformance
+        - gate-replay-determinism
         - test

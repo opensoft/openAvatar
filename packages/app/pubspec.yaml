@@ -15,6 +15,29 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # The M0 view-state model + avatar-state selector the shell renders from
+  # (NormalizedViewState / deriveAvatarState — avc_session T034/T037) and the
+  # thin Riverpod Notifier over this pure core (T039). Workspace-internal
+  # sibling — resolves from the pub workspace (pure Dart, no Flutter edge).
+  avc_session: any
+  # The AvatarView seam + LightweightPortraitAvatar (T040) the avatar_stage
+  # region renders. Workspace sibling (Flutter presentation package).
+  avatar_view: any
+  # The deterministic fixture bindings (VirtualClock / DeterministicIdSource /
+  # FixtureScenarioTransport) that back the injected Clock/IdSource + fixture-
+  # replay provider seams (T039 / T042). Workspace sibling (pure Dart).
+  avc_adapters_fixture: any
+  # The vendored fixture loader + SeedPayload the XF_LAB harness (T042) folds the
+  # deterministic seeds through. Workspace sibling (pure Dart).
+  avc_contracts: any
+  # State binding = Riverpod 2, ONE thin Notifier over the pure core (locked
+  # decision 2). Provider overrides ARE the fixture-replay / injected-clock+id
+  # seam.
+  flutter_riverpod: ^2.6.1
+  # The XF_LAB harness (T042, compiled out of production) parses the vendored
+  # deterministic seed YAML through the fixture loader. Same exact-pinned version
+  # already resolved in the shared root lockfile.
+  yaml: 3.1.3
 
 dev_dependencies:
   flutter_test:
