@@ -102,7 +102,7 @@ prune them upstream without reopening §4.
 | **2.4.6 Headings and Labels** | AA | Partial semantics layer | Section headings and control labels are not native DOM headings/labels on canvas; they exist only as semantics annotations, so heading/label descriptiveness is not exposed equivalently to native web content. |
 | **3.3.2 Labels or Instructions** | A | Partial semantics layer | Form-field labels and instructions in the effect-bound confirmation reach AT only through the semantics layer's field↔label association, which is a subset of the native HTML `label`/`aria-describedby` surface. |
 
-## 6. What is NOT excepted (still expected to hold on web)
+## 6. What is NOT excepted (renderer-agnostic; qualification is desktop-gated, not a web AA claim)
 
 Renderer-agnostic, pixel-level criteria are **not** excepted here, because the
 per-criterion CanvasKit root causes in §3 (partial semantics layer,
