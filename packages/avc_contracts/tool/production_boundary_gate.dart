@@ -18,10 +18,14 @@
 //       by the `XF_LAB` compile-out and self-asserting it cannot mount without it.
 //       A harness file that MOUNTS an app (`void main(` / `runApp(`) MUST be
 //       `XF_LAB`-gated + carry the mount assertion. The PRODUCTION entrypoint
-//       (`packages/app/lib/main.dart`, authored later in T088) MUST NOT import or
-//       mount any harness surface. main.dart does NOT exist in the current tree —
-//       the check is vacuously satisfied today and READY for T088 (it scans
-//       main.dart the moment it lands).
+//       (`packages/app/lib/main.dart`, T088) MUST NOT import or mount any harness
+//       SURFACE (`main_lab.dart` or a harness widget module under
+//       `packages/app/lib/harness/`), but MAY reference the compile-out GUARD's
+//       flag (`harness/harness_guard.dart` → `kHarnessCompiledIn`) — that import
+//       is how FR-031's "asserted absent" is proven (the guard pulls in no harness
+//       surface), never a harness mount. The scan matches an actual
+//       `import`/`export` STATEMENT of a harness surface, so a doc comment or the
+//       assertion-message string that merely NAMES the harness never false-positives.
 //
 // SCOPE (owned surface = the SHIPPED code): `packages/*/lib/`. Build-time tooling
 // (`tool/`, incl. this gate) and tests (`test/`) are NOT shipped and are excluded
@@ -192,25 +196,31 @@ List<_Violation> _scanHarnessGating(List<File> files) {
   return violations;
 }
 
-/// The production entrypoint MUST NOT import or mount any harness surface. It is
-/// authored later (T088); until then this is vacuously satisfied.
+/// The production entrypoint MUST NOT import or mount any harness SURFACE. A
+/// violation is an actual `import`/`export` STATEMENT of `main_lab.dart` or of a
+/// `harness/…` module OTHER than the compile-out guard `harness_guard.dart`.
+/// main.dart legitimately imports ONLY the guard's `kHarnessCompiledIn` flag to
+/// ASSERT the harness is absent (FR-031's "asserted absent"), so the guard import
+/// is allowed; and because the pattern is anchored to an `import`/`export`
+/// statement, a doc comment or the assertion-message string that merely NAMES the
+/// harness is not an import and never trips the gate. Vacuous until T088 lands
+/// main.dart.
 List<_Violation> _scanProductionEntry(Directory packages) {
   final File mainDart = File('${packages.path}/app/lib/main.dart');
   if (!mainDart.existsSync()) {
     return const <_Violation>[]; // ready for T088 — nothing to mount the harness
   }
   final List<String> lines = mainDart.readAsLinesSync();
-  final RegExp harnessRef = RegExp(
-    r'''import\s+['"][^'"]*main_lab\.dart['"]'''
-    r'''|import\s+['"][^'"]*/harness/'''
-    r'''|\bmain_lab\b|\bharness/''',
+  final RegExp harnessSurfaceImport = RegExp(
+    r'''^\s*(?:import|export)\s+['"][^'"]*'''
+    r'''(?:main_lab\.dart|harness/(?!harness_guard\.dart\b)[^'"]*)['"]''',
   );
   final List<_Violation> violations = <_Violation>[];
   for (int i = 0; i < lines.length; i++) {
-    if (harnessRef.hasMatch(lines[i])) {
+    if (harnessSurfaceImport.hasMatch(lines[i])) {
       violations.add(_Violation('packages/app/lib/main.dart', i + 1,
           'harness-mounted-in-production',
-          'the production entrypoint references the lab harness surface'));
+          'the production entrypoint imports a lab harness surface'));
     }
   }
   return violations;

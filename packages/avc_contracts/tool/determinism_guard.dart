@@ -14,10 +14,13 @@
 // uses only file I/O (no network), and is platform-agnostic — it is wired into
 // `melos run ci` and becomes a first-class static-guard CI step in T100/T101.
 //
-// Allowlist: the guard tool sources themselves legitimately contain the pattern
-// literals (as search strings / diagnostic messages), so they are skipped by
-// basename — this is the "narrow allowlist for its own source" the guard needs
-// and nothing else is exempt.
+// Allowlist: a narrow set of files carry these pattern literals purely as DATA
+// (never as an executed API call) — the static-guard/gate sources whose pattern
+// tables list them, and the boundary-gate test whose REJECTED fixtures embed
+// them as string data. Scanning those would flag data-as-use, so they are
+// skipped by basename; nothing else is exempt. This never masks a real API use
+// (only these named data-only files are skipped — every other test/tool/lib
+// file is still scanned in full).
 //
 // Run from the app root: `dart run packages/avc_contracts/tool/determinism_guard.dart`.
 
@@ -31,11 +34,20 @@ const List<String> _purePackages = <String>[
 
 const List<String> _scanSubdirs = <String>['lib', 'test', 'tool'];
 
-/// Guard sources that contain the forbidden pattern literals as data — skipped
-/// so the determinism/import-split guards do not flag themselves.
+/// Files that carry the forbidden pattern literals purely as DATA (not as an
+/// executed API call) — skipped so the guard does not flag data-as-use. Each
+/// basename is unique across the three pure packages:
+///   * the static-guard / boundary-gate SOURCES whose pattern tables or doc
+///     comments list the literals (`determinism_guard.dart`,
+///     `import_split_check.dart`, and the US6 gate-vii scanner
+///     `production_boundary_gate.dart`);
+///   * `boundary_check_test.dart`, the boundary-gate test whose REJECTED
+///     fixtures embed the literals as string data the gate is meant to catch.
 const Set<String> _allowlistedBasenames = <String>{
   'determinism_guard.dart',
   'import_split_check.dart',
+  'production_boundary_gate.dart',
+  'boundary_check_test.dart',
 };
 
 /// Forbidden identifiers/patterns, as a single word-bounded alternation.

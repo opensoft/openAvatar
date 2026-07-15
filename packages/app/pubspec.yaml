@@ -20,9 +20,14 @@ dependencies:
   # thin Riverpod Notifier over this pure core (T039). Workspace-internal
   # sibling — resolves from the pub workspace (pure Dart, no Flutter edge).
   avc_session: any
-  # The AvatarView seam + LightweightPortraitAvatar (T040) the avatar_stage
-  # region renders. Workspace sibling (Flutter presentation package).
+  # The AvatarView seam + LightweightPortraitAvatar (T040) + TextOnlyAvatar peer
+  # (T084) the avatar_stage region renders. Workspace sibling (Flutter package).
   avatar_view: any
+  # The governed-interaction widgets (T059-T062) + the accessibility primitives
+  # (T083: live-region announcer, a11y toggles, captions surface, high-contrast/
+  # reduced-motion theme) the production shell composes. Workspace sibling
+  # (Flutter package; declares only flutter).
+  ui_kit: any
   # The deterministic fixture bindings (VirtualClock / DeterministicIdSource /
   # FixtureScenarioTransport) that back the injected Clock/IdSource + fixture-
   # replay provider seams (T039 / T042). Workspace sibling (pure Dart).
@@ -34,6 +39,10 @@ dependencies:
   # decision 2). Provider overrides ARE the fixture-replay / injected-clock+id
   # seam.
   flutter_riverpod: ^2.6.1
+  # Production routing (T088, production main.dart only). EXACT-pinned per the
+  # bench dependency rule — the production entrypoint's router; the harness
+  # (main_lab.dart) does not use it.
+  go_router: 14.8.1
   # The XF_LAB harness (T042, compiled out of production) parses the vendored
   # deterministic seed YAML through the fixture loader. Same exact-pinned version
   # already resolved in the shared root lockfile.

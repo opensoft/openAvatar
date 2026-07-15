@@ -8,13 +8,15 @@
 ///   * `effect_bound_confirmation.dart` — the effect-bound confirmation modal
 ///     (structured value bound to the exact effect; F2 modal a11y) (T061);
 ///   * `sanitizer.dart` — the untrusted-content sanitizer + `SafeText` (T062).
+///   * `a11y/a11y.dart` — the accessibility primitives (live-region announcer,
+///     a11y toggles, captions surface, high-contrast/reduced-motion theme) (T083).
 ///
-/// The accessibility primitives (T083) land in US5. This package declares only
-/// `flutter` (no `avc_contracts`/`avc_session`/`yaml`) — every widget is
-/// self-contained; the app maps its reducer view-state onto these plain models
-/// at the call site.
+/// This package declares only `flutter` (no `avc_contracts`/`avc_session`/`yaml`)
+/// — every widget is self-contained; the app maps its reducer view-state onto
+/// these plain models at the call site.
 library;
 
+export 'a11y/a11y.dart';
 export 'effect_bound_confirmation.dart';
 export 'governed_action_card.dart';
 export 'outcome_view.dart';

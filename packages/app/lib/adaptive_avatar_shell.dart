@@ -1,5 +1,7 @@
 // The adaptive avatar-first shell — `AdaptiveAvatarShell` (T049 + T052 — US2 /
-// F1; contracts/shell-and-ui.md § AdaptiveAvatarShell / Presentation modes).
+// F1; + the US5 / F4 production a11y surfaces, T083/T084/T085; contracts/
+// shell-and-ui.md § AdaptiveAvatarShell / Presentation modes; contracts/
+// ci-gates.md gate v).
 //
 // F1 build-out (from the M0 two-region subset, T041): FIVE persistent, reachable
 // regions —
@@ -10,32 +12,44 @@
 //   5. handoff_settings (handoff / settings side-sheets)
 // — plus the ALWAYS-ON `AuthorityStatusStrip` (the four authoritative runtime
 // axes, read-only; T050) and the three CLIENT-LOCAL presentation modes as
-// view-EMPHASIS over the same regions (T051). Seeded from
-// `profile.surface_default` (the AVC-12 snapshot's `presentation_mode`), the
-// shell is responsive compact → kiosk, `textScaler`-aware, REFLOWS at 400% zoom
-// without loss of authoritative status, and keeps persona identity CONTINUOUS
-// across the rendered surfaces for the session (FR-023/FR-024/FR-026).
+// view-EMPHASIS over the same regions (T051).
+//
+// F4 production a11y surfaces (T083/T084/T085), all wired HERE on the production
+// shell (never the compiled-out harness, FR-028 scope):
+//   * KEYBOARD-OPERABLE controls with a DETERMINISTIC focus order — the always-on
+//     status strip first, then the five regions in declared order, via an
+//     `OrderedTraversalPolicy` over `focus_anchor:*` nodes (FR-028);
+//   * a `live_region` announcer restating the avatar state + the four axes as
+//     text (`screen_reader_announcements`, FR-027);
+//   * a labeled `captions_surface` rendering the spoken transcript while speaking
+//     (`captions`, FR-027 — distinct from F2's caption-only confirmation);
+//   * four user-facing `a11y_toggle:*` toggles (text-only, reduced-motion,
+//     high-contrast, pseudo-locale), keyboard-operable, `isToggled`-flagged;
+//   * a HIGH-CONTRAST theme (>= 7:1 text) applied on `MediaQuery.highContrast` or
+//     the toggle; a REDUCED-MOTION signal from `MediaQuery.disableAnimations` (the
+//     SAME flag the harness toggle drives, FR-032) → the avatar's static frame;
+//   * the `TextOnlyAvatar` PEER surfaced when the text-only toggle is on
+//     (`text_only_mode`, carrying `{derivedState, semanticsLabel, intensity}`);
+//   * a PSEUDO-LOCALE transform over user-facing strings (`pseudo_locale_coverage`).
 //
 // Settled law: a presentation mode changes EMPHASIS only — never a route, never a
 // hidden authoritative surface, and it preserves session / workflow / persona /
 // focus / pending decision / state revision / trace across the switch (the switch
 // is client-local `setState`, it NEVER re-folds or mutates the authoritative
 // view-state). The client authors NO authority: it renders the read-only
-// view-state and its derived avatar state; it emits no authoritative event.
+// view-state and its derived avatar state; it emits no authoritative event. The
+// a11y toggles are CLIENT-LOCAL presentation flags — never authority.
 //
-// Presentation is DERIVED: the shell computes the avatar presentation state with
-// the pure `deriveAvatarState` selector over the normalized view-state and hands
-// the renderer an [AvatarInput] — the renderer sees no kernel state and owns no
-// clock (the phase is injected here, 0 for the static rest frame).
-//
-// Reflow model: the whole shell is ONE vertical scroll (a single-direction reflow
-// — the WCAG 2.2 reflow posture at 400% zoom). Every region is therefore
-// reachable at every viewport size and text scale, and no fixed row can clip or
-// horizontally overflow (the strip and mode switcher WRAP). The always-on strip
-// is the first surface in that scroll — authoritative status is present and
-// reachable at every size.
+// Reflow model: the whole shell is ONE vertical scroll (single-direction reflow —
+// the WCAG 2.2 reflow posture at 400% zoom). Every region is reachable at every
+// viewport size and text scale, and no fixed row can clip or horizontally overflow
+// (the strip and the mode/toggle rows WRAP). The always-on strip is the first
+// surface in that scroll — authoritative status is present and reachable at every
+// size, and pseudo-localized (longer) strings wrap rather than truncate.
 library;
 
+import 'package:flutter/services.dart'
+    show KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'package:avc_session/avc_session.dart'
@@ -46,8 +60,11 @@ import 'package:avc_session/avc_session.dart'
         deriveAvatarState;
 import 'package:avatar_view/avatar_view.dart';
 import 'package:avatar_view/lightweight_portrait_avatar.dart';
+import 'package:avatar_view/text_only_avatar.dart';
+import 'package:ui_kit/a11y/a11y.dart';
 
 import 'package:app/authority_status_strip.dart';
+import 'package:app/localization/pseudo_locale.dart';
 import 'package:app/presentation_mode.dart';
 
 /// The bundled, pinned font family the shell renders text in. The golden harness
@@ -55,6 +72,15 @@ import 'package:app/presentation_mode.dart';
 /// exact family so text is frame-exact forever (locked decision 5). The real
 /// production app (T088) bundles the same font as an asset.
 const String kAvatarLabFontFamily = 'Roboto';
+
+/// The ordered flags of the four production a11y toggles (declared order = focus
+/// order within the toggle row). Each is surfaced as `a11y_toggle:<flag>`.
+const List<String> kA11yToggleFlags = <String>[
+  'text_only',
+  'reduced_motion',
+  'high_contrast',
+  'pseudo_locale',
+];
 
 /// The session persona identity, held CONTINUOUS across the rendered surfaces for
 /// the session (FR-026). Sourced from the replay's `inputs.ids`
@@ -124,9 +150,8 @@ class ViewRecord {
 const double _kioskBreakpoint = 900;
 
 /// The adaptive avatar-first shell. A [StatefulWidget] because the ACTIVE
-/// presentation mode is client-local state (seeded from
-/// `profile.surface_default`, switched by the mode controls) — the authoritative
-/// [viewState] is never mutated by a switch.
+/// presentation mode AND the client-local a11y toggles are client-local state —
+/// the authoritative [viewState] is never mutated by a switch/toggle.
 class AdaptiveAvatarShell extends StatefulWidget {
   const AdaptiveAvatarShell({
     super.key,
@@ -148,6 +173,7 @@ class AdaptiveAvatarShell extends StatefulWidget {
   final AvatarView avatar;
 
   /// When set, the avatar presents a single static rest frame (phase ignored).
+  /// ORed with `MediaQuery.disableAnimations` and the reduced-motion toggle.
   final bool reducedMotion;
 
   @override
@@ -160,9 +186,21 @@ class _AdaptiveAvatarShellState extends State<AdaptiveAvatarShell> {
   /// re-folds or mutates the authoritative view-state.
   late PresentationMode _mode;
 
+  /// The client-local a11y toggle flags (text_only / reduced_motion /
+  /// high_contrast / pseudo_locale). Presentation flags only — never authority.
+  final Map<String, bool> _toggles = <String, bool>{
+    for (final String f in kA11yToggleFlags) f: false,
+  };
+
   /// Stable focus nodes for the mode controls (one per mode). Owned here so a
   /// mode switch preserves the focused control (FR-024) across the rebuild.
   late final List<FocusNode> _modeFocusNodes;
+
+  /// The deterministic keyboard focus ANCHORS (FR-028): the always-on status
+  /// strip first, then each of the five regions. Owned here so they are stable
+  /// across rebuilds (focus is never dropped by a view-state update).
+  late final FocusNode _statusAnchor;
+  late final Map<ShellRegion, FocusNode> _regionAnchors;
 
   @override
   void initState() {
@@ -172,11 +210,20 @@ class _AdaptiveAvatarShellState extends State<AdaptiveAvatarShell> {
       for (final PresentationMode m in PresentationMode.values)
         FocusNode(debugLabel: 'set_mode:${m.name}'),
     ];
+    _statusAnchor = FocusNode(debugLabel: 'focus_anchor:status_strip');
+    _regionAnchors = <ShellRegion, FocusNode>{
+      for (final ShellRegion r in ShellRegion.values)
+        r: FocusNode(debugLabel: 'focus_anchor:${r.regionKey}'),
+    };
   }
 
   @override
   void dispose() {
     for (final FocusNode node in _modeFocusNodes) {
+      node.dispose();
+    }
+    _statusAnchor.dispose();
+    for (final FocusNode node in _regionAnchors.values) {
       node.dispose();
     }
     super.dispose();
@@ -191,111 +238,175 @@ class _AdaptiveAvatarShellState extends State<AdaptiveAvatarShell> {
     setState(() => _mode = mode);
   }
 
+  void _setToggle(String flag, bool value) {
+    if (_toggles[flag] == value) {
+      return;
+    }
+    setState(() => _toggles[flag] = value);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final MediaQueryData mq = MediaQuery.of(context);
     final NormalizedViewState vs = widget.viewState;
     final AvatarPresentationState derived = deriveAvatarState(vs);
+
+    // --- Client-local a11y flags (production surface honours the platform flags
+    // AND the user-facing toggles; the harness drives the SAME flags, FR-032). ---
+    final bool reducedMotion =
+        widget.reducedMotion || mq.disableAnimations || _toggles['reduced_motion']!;
+    final bool highContrast = mq.highContrast || _toggles['high_contrast']!;
+    final bool pseudo =
+        _toggles['pseudo_locale']! || PseudoLocaleScope.enabledOf(context);
+    final bool textOnly = _toggles['text_only']!;
+
+    final A11yPalette palette = A11yPalette.forContrast(highContrast: highContrast);
+    String tr(String s) => pseudo ? pseudoLocalize(s) : s;
+
     final AvatarInput input = AvatarInput(
       derivedState: derived,
       semanticsLabel: _avatarSemanticsLabel(derived),
       phase: 0.0,
-      reducedMotion: widget.reducedMotion,
+      reducedMotion: reducedMotion,
     );
     final ModeEmphasis emphasis = emphasisFor(_mode);
 
     return Directionality(
       textDirection: TextDirection.ltr,
       child: DefaultTextStyle(
-        style: const TextStyle(
+        style: TextStyle(
           fontFamily: kAvatarLabFontFamily,
           fontSize: 14,
-          color: Color(0xFFE6ECF6),
+          color: palette.foreground,
           decoration: TextDecoration.none,
         ),
         child: ColoredBox(
-          color: const Color(0xFF10131A),
-          child: LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints constraints) {
-              final bool isKiosk = constraints.maxWidth >= _kioskBreakpoint;
-              final double stageHeight = isKiosk ? 320 : 220;
-              final double contentMaxWidth = isKiosk ? 1120 : double.infinity;
+          color: palette.background,
+          child: FocusTraversalGroup(
+            // Deterministic focus order over the `focus_anchor:*` nodes + the
+            // interspersed mode/toggle controls (FR-028).
+            policy: OrderedTraversalPolicy(),
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                final bool isKiosk = constraints.maxWidth >= _kioskBreakpoint;
+                final double stageHeight = isKiosk ? 320 : 220;
+                final double contentMaxWidth = isKiosk ? 1120 : double.infinity;
 
-              // ONE vertical reflow: the always-on strip, the client-local mode
-              // controls + session info, then the five regions. Nothing can
-              // clip / overflow; every region is reachable by scroll.
-              return SingleChildScrollView(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: contentMaxWidth),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        // --- Always-on authoritative status (read-only) -------
-                        AuthorityStatusStrip(viewState: vs),
-                        // --- Client-local mode controls + session info --------
-                        _ShellChrome(
-                          activeMode: _mode,
-                          modeFocusNodes: _modeFocusNodes,
-                          onSetMode: _setMode,
-                          persona: widget.persona,
-                          stateRevision: vs.stateRevision,
-                          lastEventSequence: vs.lastEventSequence,
-                        ),
-                        // --- Region 1: avatar_stage ---------------------------
-                        _RegionBox(
-                          region: ShellRegion.avatarStage,
-                          emphasis: emphasis.of(ShellRegion.avatarStage),
-                          child: _AvatarStage(
-                            avatar: widget.avatar,
-                            input: input,
-                            height: stageHeight,
+                // ONE vertical reflow: the always-on strip, the live-region
+                // announcer, the client-local mode + a11y controls, then the five
+                // regions. Nothing can clip / overflow; every region reachable.
+                return SingleChildScrollView(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: contentMaxWidth),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          // --- Production a11y toggles (top toolbar) ------------
+                          // VISUALLY first so they stay reachable/operable even at
+                          // 400% zoom (the status strip is large under 4x zoom);
+                          // the DETERMINISTIC focus order still visits the status
+                          // strip FIRST via the OrderedTraversalPolicy (FR-028).
+                          _A11yToggleBar(
+                            toggles: _toggles,
+                            onToggle: _setToggle,
+                            tr: tr,
                           ),
-                        ),
-                        // --- Region 2: conversation_rail ----------------------
-                        _RegionBox(
-                          region: ShellRegion.conversationRail,
-                          emphasis: emphasis.of(ShellRegion.conversationRail),
-                          child: _ConversationRail(
-                            records: _records(vs),
-                            avatarState: derived,
+                          // --- Always-on authoritative status (read-only) -------
+                          // Anchor #1 in the deterministic focus order.
+                          FocusTraversalOrder(
+                            order: const NumericFocusOrder(1),
+                            child: Focus(
+                              focusNode: _statusAnchor,
+                              child: AuthorityStatusStrip(viewState: vs),
+                            ),
                           ),
-                        ),
-                        // --- Region 3: context_panel --------------------------
-                        _RegionBox(
-                          region: ShellRegion.contextPanel,
-                          emphasis: emphasis.of(ShellRegion.contextPanel),
-                          child: _LabelledPanel(
-                            title: 'Context',
-                            body: 'Workflow: ${vs.workflowProjection ?? '—'}',
+                          // --- Live-region announcer (screen_reader) ------------
+                          LiveRegionAnnouncer(
+                            message: _liveRegionMessage(vs, derived),
                           ),
-                        ),
-                        // --- Region 4: action_bar -----------------------------
-                        _RegionBox(
-                          region: ShellRegion.actionBar,
-                          emphasis: emphasis.of(ShellRegion.actionBar),
-                          child: _LabelledPanel(
-                            title: 'Actions',
-                            body: vs.governedActionsPaused
-                                ? 'Governed actions paused'
-                                : 'No pending actions',
+                          // --- Client-local mode controls + session info --------
+                          _ShellChrome(
+                            activeMode: _mode,
+                            modeFocusNodes: _modeFocusNodes,
+                            onSetMode: _setMode,
+                            persona: widget.persona,
+                            stateRevision: vs.stateRevision,
+                            lastEventSequence: vs.lastEventSequence,
                           ),
-                        ),
-                        // --- Region 5: handoff_settings -----------------------
-                        _RegionBox(
-                          region: ShellRegion.handoffSettings,
-                          emphasis: emphasis.of(ShellRegion.handoffSettings),
-                          child: _LabelledPanel(
-                            title: 'Handoff / Settings',
-                            body: vs.handoff ? 'Handoff in progress' : 'Settings',
+                          // --- Region 1: avatar_stage ---------------------------
+                          _RegionBox(
+                            region: ShellRegion.avatarStage,
+                            emphasis: emphasis.of(ShellRegion.avatarStage),
+                            anchor: _regionAnchors[ShellRegion.avatarStage]!,
+                            order: 30,
+                            child: _AvatarStage(
+                              avatar: widget.avatar,
+                              input: input,
+                              height: stageHeight,
+                              textOnly: textOnly,
+                            ),
                           ),
-                        ),
-                      ],
+                          // --- Region 2: conversation_rail ----------------------
+                          _RegionBox(
+                            region: ShellRegion.conversationRail,
+                            emphasis: emphasis.of(ShellRegion.conversationRail),
+                            anchor: _regionAnchors[ShellRegion.conversationRail]!,
+                            order: 40,
+                            child: _ConversationRail(
+                              records: _records(vs),
+                              avatarState: derived,
+                              showCaptions:
+                                  derived == AvatarPresentationState.speaking,
+                              spokenTranscript: _spokenTranscript(_records(vs)),
+                              tr: tr,
+                            ),
+                          ),
+                          // --- Region 3: context_panel --------------------------
+                          _RegionBox(
+                            region: ShellRegion.contextPanel,
+                            emphasis: emphasis.of(ShellRegion.contextPanel),
+                            anchor: _regionAnchors[ShellRegion.contextPanel]!,
+                            order: 50,
+                            child: _LabelledPanel(
+                              title: tr('Context'),
+                              body: tr('Workflow: ${vs.workflowProjection ?? '—'}'),
+                            ),
+                          ),
+                          // --- Region 4: action_bar -----------------------------
+                          _RegionBox(
+                            region: ShellRegion.actionBar,
+                            emphasis: emphasis.of(ShellRegion.actionBar),
+                            anchor: _regionAnchors[ShellRegion.actionBar]!,
+                            order: 60,
+                            child: _LabelledPanel(
+                              title: tr('Actions'),
+                              body: tr(vs.governedActionsPaused
+                                  ? 'Governed actions paused'
+                                  : 'No pending actions'),
+                            ),
+                          ),
+                          // --- Region 5: handoff_settings -----------------------
+                          _RegionBox(
+                            region: ShellRegion.handoffSettings,
+                            emphasis: emphasis.of(ShellRegion.handoffSettings),
+                            anchor: _regionAnchors[ShellRegion.handoffSettings]!,
+                            order: 70,
+                            child: _LabelledPanel(
+                              title: tr('Handoff / Settings'),
+                              body: tr(vs.handoff
+                                  ? 'Handoff in progress'
+                                  : 'Settings'),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -308,12 +419,89 @@ class _AdaptiveAvatarShellState extends State<AdaptiveAvatarShell> {
         for (final Object? r in v.records)
           if (r is ViewRecord) r,
       ];
+
+  /// The spoken transcript captioned while speaking — the concatenated `text`
+  /// fields of the assistant/message records (the avatar's spoken content).
+  static String _spokenTranscript(List<ViewRecord> records) {
+    final List<String> parts = <String>[
+      for (final ViewRecord r in records)
+        if (r.fields['text'] is String) r.fields['text']! as String,
+    ];
+    return parts.join(' ');
+  }
+
+  /// The live-region message: the avatar state + the four authoritative axes,
+  /// restated as text (FR-027 — the announcer conveys each status change).
+  static String _liveRegionMessage(
+    NormalizedViewState v,
+    AvatarPresentationState derived,
+  ) =>
+      'Avatar ${derived.name}. '
+      'Session ${v.sessionLifecycle ?? 'none'}, '
+      'control ${v.controlState.name}, '
+      'media ${v.mediaState}, '
+      'workflow ${v.workflowProjection ?? 'none'}.';
+}
+
+/// The production a11y toggle toolbar (text-only / reduced-motion / high-contrast
+/// / pseudo-locale) — the F4 required-control set (FR-028). Rendered at the visual
+/// TOP of the shell so it stays on-screen/tappable even at 400% zoom; its focus
+/// order (20–23) still falls AFTER the always-on status strip (1) and the mode
+/// switcher (10–12) under the OrderedTraversalPolicy. Client-local presentation
+/// flags — never an authority axis.
+class _A11yToggleBar extends StatelessWidget {
+  const _A11yToggleBar({
+    required this.toggles,
+    required this.onToggle,
+    required this.tr,
+  });
+
+  final Map<String, bool> toggles;
+  final void Function(String flag, bool value) onToggle;
+  final String Function(String) tr;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: <Widget>[
+          for (int i = 0; i < kA11yToggleFlags.length; i++)
+            FocusTraversalOrder(
+              order: NumericFocusOrder(20.0 + i),
+              child: A11yToggle(
+                flag: kA11yToggleFlags[i],
+                label: tr(_toggleLabel(kA11yToggleFlags[i])),
+                value: toggles[kA11yToggleFlags[i]]!,
+                onChanged: (bool v) => onToggle(kA11yToggleFlags[i], v),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  static String _toggleLabel(String flag) {
+    switch (flag) {
+      case 'text_only':
+        return 'Text-only';
+      case 'reduced_motion':
+        return 'Reduced motion';
+      case 'high_contrast':
+        return 'High contrast';
+      case 'pseudo_locale':
+        return 'Pseudo-locale';
+      default:
+        return flag;
+    }
+  }
 }
 
 /// The client-local shell chrome: the presentation-mode controls (emphasis only)
-/// plus the session-info surfaces (active mode, persona, state revision, trace).
-/// None of this is an authority axis; it is deliberately OUTSIDE the read-only
-/// [AuthorityStatusStrip].
+/// plus the session-info surfaces. None of this is an authority axis; it is
+/// deliberately OUTSIDE the read-only [AuthorityStatusStrip].
 class _ShellChrome extends StatelessWidget {
   const _ShellChrome({
     required this.activeMode,
@@ -334,7 +522,7 @@ class _ShellChrome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -345,11 +533,14 @@ class _ShellChrome extends StatelessWidget {
             runSpacing: 8,
             children: <Widget>[
               for (final PresentationMode mode in PresentationMode.values)
-                _ModeButton(
-                  mode: mode,
-                  active: mode == activeMode,
-                  focusNode: modeFocusNodes[mode.index],
-                  onTap: () => onSetMode(mode),
+                FocusTraversalOrder(
+                  order: NumericFocusOrder(10.0 + mode.index),
+                  child: _ModeButton(
+                    mode: mode,
+                    active: mode == activeMode,
+                    focusNode: modeFocusNodes[mode.index],
+                    onActivate: () => onSetMode(mode),
+                  ),
                 ),
             ],
           ),
@@ -398,32 +589,42 @@ class _ShellChrome extends StatelessWidget {
 
 /// A single presentation-mode control. A [GestureDetector] (NOT a button that
 /// steals focus on tap) wrapped in a [Focus] with a stable node — so a mode
-/// switch preserves the focused control (FR-024). It is client-local: tapping
+/// switch preserves the focused control (FR-024) — made KEYBOARD-OPERABLE via an
+/// Enter/Space key handler (FR-027 `keyboard_operation`). Client-local: activating
 /// only re-weights emphasis (never a route change).
 class _ModeButton extends StatelessWidget {
   const _ModeButton({
     required this.mode,
     required this.active,
     required this.focusNode,
-    required this.onTap,
+    required this.onActivate,
   });
 
   final PresentationMode mode;
   final bool active;
   final FocusNode focusNode;
-  final VoidCallback onTap;
+  final VoidCallback onActivate;
 
   @override
   Widget build(BuildContext context) {
     return Focus(
       focusNode: focusNode,
+      onKeyEvent: (FocusNode node, KeyEvent event) {
+        if (event is KeyDownEvent &&
+            (event.logicalKey == LogicalKeyboardKey.enter ||
+                event.logicalKey == LogicalKeyboardKey.space)) {
+          onActivate();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
       child: Builder(
         builder: (BuildContext context) {
           final bool focused = Focus.of(context).hasFocus;
           return GestureDetector(
             key: ValueKey<String>('set_mode:${mode.name}'),
             behavior: HitTestBehavior.opaque,
-            onTap: onTap,
+            onTap: onActivate,
             child: Semantics(
               button: true,
               selected: active,
@@ -454,6 +655,7 @@ class _ModeButton extends StatelessWidget {
                     color: active
                         ? const Color(0xFFE6ECF6)
                         : const Color(0xFFB9C4D6),
+                    decoration: TextDecoration.none,
                   ),
                 ),
               ),
@@ -466,39 +668,51 @@ class _ModeButton extends StatelessWidget {
 }
 
 /// A persistent shell region box — keyed by its stable region key so every
-/// region is a decidable, reachable target, and emphasized/muted (never hidden)
-/// per the active presentation mode.
+/// region is a decidable, reachable target; emphasized/muted (never hidden) per
+/// the active presentation mode; and carrying a keyboard focus ANCHOR (its
+/// [anchor] node, debug-labelled `focus_anchor:<regionKey>`) ordered via
+/// [order] so Tab visits the five regions in declared order (FR-028).
 class _RegionBox extends StatelessWidget {
   const _RegionBox({
     required this.region,
     required this.emphasis,
+    required this.anchor,
+    required this.order,
     required this.child,
   });
 
   final ShellRegion region;
   final RegionEmphasis emphasis;
+  final FocusNode anchor;
+  final double order;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    return Opacity(
-      // Emphasis is a non-color weight; muted stays well above zero (never
-      // hidden — authoritative status is never removed by a mode).
-      opacity: emphasisOpacity(emphasis),
-      child: Semantics(
-        container: true,
-        label: region.regionKey,
-        child: Container(
-          key: ValueKey<String>(region.regionKey),
-          width: double.infinity,
-          margin: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: const Color(0xFF1B212D),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0xFF2C3547), width: 1),
+    return FocusTraversalOrder(
+      order: NumericFocusOrder(order),
+      child: Focus(
+        focusNode: anchor,
+        child: Opacity(
+          // Emphasis is a non-color weight; muted stays well above zero (never
+          // hidden — authoritative status is never removed by a mode).
+          opacity: emphasisOpacity(emphasis),
+          child: Semantics(
+            container: true,
+            label: region.regionKey,
+            child: Container(
+              key: ValueKey<String>(region.regionKey),
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1B212D),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFF2C3547), width: 1),
+              ),
+              child: child,
+            ),
           ),
-          child: child,
         ),
       ),
     );
@@ -506,20 +720,31 @@ class _RegionBox extends StatelessWidget {
 }
 
 /// The `avatar_stage` region content — the bounded box the avatar renderer paints
-/// into (a fixed height so the portrait geometry is deterministic in the scroll).
+/// into. When [textOnly] is set, the [TextOnlyAvatar] PEER renders (a labeled
+/// status surface carrying all avatar semantics); otherwise the portrait renderer
+/// paints into a fixed-height square so its geometry is deterministic.
 class _AvatarStage extends StatelessWidget {
   const _AvatarStage({
     required this.avatar,
     required this.input,
     required this.height,
+    required this.textOnly,
   });
 
   final AvatarView avatar;
   final AvatarInput input;
   final double height;
+  final bool textOnly;
 
   @override
   Widget build(BuildContext context) {
+    if (textOnly) {
+      // The PEER renderer — natural height (no square box) so it never clips.
+      return Align(
+        alignment: Alignment.topLeft,
+        child: const TextOnlyAvatar().build(input),
+      );
+    }
     return SizedBox(
       height: height,
       child: Center(
@@ -532,13 +757,23 @@ class _AvatarStage extends StatelessWidget {
   }
 }
 
-/// The `conversation_rail` region content — a labelled status header + the
-/// rendered records. Text renders in the bundled pinned font (frame-exact).
+/// The `conversation_rail` region content — a labelled status header, the
+/// rendered records, and (while speaking) the labeled `captions_surface` spoken
+/// transcript. Text renders in the bundled pinned font (frame-exact).
 class _ConversationRail extends StatelessWidget {
-  const _ConversationRail({required this.records, required this.avatarState});
+  const _ConversationRail({
+    required this.records,
+    required this.avatarState,
+    required this.showCaptions,
+    required this.spokenTranscript,
+    required this.tr,
+  });
 
   final List<ViewRecord> records;
   final AvatarPresentationState avatarState;
+  final bool showCaptions;
+  final String spokenTranscript;
+  final String Function(String) tr;
 
   @override
   Widget build(BuildContext context) {
@@ -549,14 +784,14 @@ class _ConversationRail extends StatelessWidget {
         // Header carries the avatar state as TEXT — a non-color, screen-reader-
         // legible restatement of the presented state.
         Text(
-          'Conversation — avatar: ${avatarState.name}',
+          tr('Conversation — avatar: ${avatarState.name}'),
           style: const TextStyle(fontSize: 13, color: Color(0xFF8FA0BC)),
         ),
         const SizedBox(height: 10),
         if (records.isEmpty)
-          const Text(
-            'No records yet.',
-            style: TextStyle(fontSize: 14, color: Color(0xFFB9C4D6)),
+          Text(
+            tr('No records yet.'),
+            style: const TextStyle(fontSize: 14, color: Color(0xFFB9C4D6)),
           )
         else
           for (final ViewRecord r in records)
@@ -567,6 +802,12 @@ class _ConversationRail extends StatelessWidget {
                 style: const TextStyle(fontSize: 14, color: Color(0xFFE6ECF6)),
               ),
             ),
+        // The labeled captions surface — present iff speaking (FR-027 captions).
+        if (showCaptions)
+          CaptionsSurface(
+            label: tr('Captions'),
+            transcript: spokenTranscript,
+          ),
       ],
     );
   }

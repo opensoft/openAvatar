@@ -1,0 +1,17 @@
+# Scoped analyzer options for the authored a11y GATING suites (T079/T080/T081).
+#
+# These suites assert the in-process Flutter semantics tree via
+# `SemanticsNode.hasFlag(SemanticsFlag.isLiveRegion|isToggled)`. That accessor is
+# deprecated after Flutter v3.32 in favour of `flagsCollection`, but the
+# `flagsCollection` replacement returns a `Tristate` for `isToggled` (not a bool),
+# so a mechanical swap would change the authored assertions' TYPES. The gating
+# tests are the fixed TDD contract for US5/F4 — they are not rewritten here. This
+# nested config inherits the workspace baseline and suppresses ONLY the
+# `deprecated_member_use` info for THIS directory (the deprecated API is still
+# functional on the pinned SDK), so the workspace analyzes clean without touching
+# the tests or weakening the lint baseline anywhere else.
+include: ../../../../analysis_options.yaml
+
+analyzer:
+  errors:
+    deprecated_member_use: ignore
