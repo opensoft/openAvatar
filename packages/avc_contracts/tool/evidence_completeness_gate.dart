@@ -27,10 +27,12 @@
 // outranks green (0) — the highest child code wins, so a real regression is
 // never masked by the other check's green.
 //
-// GREEN-WITH-TRACKED-GAPS carries through: the union is GREEN when both children
-// are green-with-tracked-gaps; every open row (P1/P11/P12/P13 reachability gaps;
-// P7/P8/P11/P12/P13 fixture-seed gaps; the P10 capability-register gap) is
-// reported explicitly by its child and never silently satisfied.
+// GREEN carries through: the union is GREEN when both children are green. At
+// contract-v1.12 the state-reachability denominator is FULLY kernel-evidenced (the
+// P1 derivation table + the P12/P13 fixtures landed — no reachability gap) and the
+// P10 capability register per-scenario-resolves; every remaining open row (the
+// inherited-42 fixture-seed gaps P7/P8/P11) is reported explicitly by its child and
+// never silently satisfied.
 //
 // Standalone-runnable; wired into `melos run ci` as gate ix in T100. Fully
 // offline — both children read ONLY vendored, content-addressed assets under
@@ -79,10 +81,11 @@ void main() {
 
   if (union == 0) {
     stdout.writeln('\nevidence_completeness_gate (gate ix): GREEN-WITH-TRACKED-GAPS '
-        '— both distinct checks green; the reducer/state-reachability denominator '
-        'and the 42+22 scenario-resolution denominator are each either evidenced '
-        'or reported as an explicit, tracked upstream gap (P1/P7/P8/P10/P11/P12/'
-        'P13). Neither check subsumed the other; no gap silently satisfied.');
+        '— both distinct checks green; the state-reachability denominator is fully '
+        'kernel-evidenced (the P1 table + P12/P13 fixtures landed — no reachability '
+        'gap) and the 42+22 scenario-resolution denominator is each either evidenced '
+        'or an explicit, tracked inherited-42 fixture-seed gap (P7/P8/P11). Neither '
+        'check subsumed the other; no gap silently satisfied.');
   } else if (union == 2) {
     stderr.writeln('\nevidence_completeness_gate (gate ix): FAILED (infrastructure) '
         '— a child check could not resolve a vendored input '

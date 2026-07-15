@@ -2,11 +2,17 @@
 // gate ix(a); data-model §4/§6/§7; FR-012/SC-002).
 //
 // The denominator is the TEN closed kernel `media.states`
-// (`avatar-first-ui-profile.schema.yaml`) plus the AVC-12
-// `control_health`/`session_outcome` combinations named by the avatar-state
-// derivation table. Each denominator state must be REACHABLE by a replayable
-// fixture with an expected view-state, EVIDENCED ONLY through the fixture's
-// authoritative snapshot KERNEL fields:
+// (`avatar-first-ui-profile.schema.yaml`) PLUS the AVC-12
+// `control_health`/`session_outcome` combinations the neutral avatar-state
+// derivation table NAMES in its `reachability_named_combinations` block. Both are
+// read FROM the VENDORED, content-addressed derivation table
+// (assets/evidence-inputs/avatar-state-derivation-table.yaml) — the table's
+// `inputs.media_states` is cross-checked against the closed ten, and the named
+// control_health/session_outcome combinations replace the former interim scoping.
+//
+// Each denominator state must be REACHABLE by a replayable fixture with an
+// expected view-state, EVIDENCED ONLY through the fixture's authoritative snapshot
+// KERNEL fields:
 //   * the AVC-12 snapshot `media_state` populated to a closed ten-enum value,
 //   * the AVC-12 `control_health` (normalized: `lost`⇒`control_lost`,
 //     `degraded`⇒`control_degraded`),
@@ -16,26 +22,21 @@
 // forbids the client authoring an authority axis). This gate therefore reads ONLY
 // `canonical.snapshot.*` kernel fields — it never touches `expected.view_state`.
 //
-// DECIDABLE-WITH-TRACKED-GAPS (settled law). Today:
-//   * `control_lost` is EVIDENCED — `control-lost-failure.yaml`'s snapshot
-//     `control_health: control_lost` (the sole evidenceable denominator today);
-//   * `control_degraded` has NO `control_health=degraded` fixture anywhere — an
-//     OPEN, TRACKED gap (prerequisite P13), NEVER silently satisfied;
-//   * the EIGHT non-control `media.states` are fixture-blocked (prerequisite P12)
-//     — no landed fixture carries a kernel snapshot `media_state` at all;
-//   * `interrupted`/`handoff` fixtures are fixture-blocked (prerequisite P11);
-//   * the `control_health`/`session_outcome` COMBINATION denominator is
-//     BLOCKED-on-P1 (the derivation table names the combinations; it is not yet
-//     landed — a factory-owned escalation).
-// The gate is GREEN when every denominator state that is evidenceable TODAY is
-// evidenced, while REPORTING the P11/P12/P13/P1 open rows explicitly; it exits
-// NON-ZERO only if an evidenceable-today denominator regresses (e.g.
-// `control_lost` loses its evidencing fixture). Gaps auto-close when the upstream
-// fixture lands (a P12/P13 fixture carrying the kernel field flips its row to
-// evidenced with no gate change).
+// TABLE-SOURCED (contract-v1.12 realization; adopt-avatar-client-lab-candidates
+// task 6.2). The P1 derivation table has LANDED and the P12/P13 kernel-media.state
+// + control_degraded fixtures are vendored, so:
+//   * the interim BLOCKED-on-P1 combination stub + the P12/P13 tracked-gap scoping
+//     are RETIRED — the combination denominator is now sourced from the table;
+//   * every one of the ten closed media.states is kernel-evidenced —
+//     `control_degraded` (det-control-degraded.yaml, snapshot control_health:
+//     degraded) is no longer an open tracked gap.
+// The gate exits NON-ZERO only if a denominator media.state or a table-named
+// control_health combination REGRESSES (loses its evidencing fixture), or if the
+// table / fixtures cannot be resolved (infrastructure).
 //
-// Standalone-runnable; NO melos wiring (deferred to T100/Polish). Reads only the
-// vendored, content-addressed fixtures under `avc_contracts/assets/` — offline.
+// Standalone-runnable; wired into the gate-ix union (T099). Reads only the
+// vendored, content-addressed derivation table + fixtures under
+// `avc_contracts/assets/` — offline.
 //   Run: dart run packages/avc_contracts/tool/state_reachability_gate.dart
 //
 // Purity: pure Dart, file I/O + YAML parse only (no wall clock, no entropy, no
@@ -46,7 +47,8 @@ import 'dart:io';
 import 'package:yaml/yaml.dart';
 
 /// The TEN closed kernel `media.states` (the FR-012/SC-002 denominator —
-/// `avatar-first-ui-profile.schema.yaml`; research.md / contracts/shell-and-ui.md).
+/// `avatar-first-ui-profile.schema.yaml`). Cross-checked against the vendored
+/// derivation table's `inputs.media_states` at run time (fail-closed on drift).
 const List<String> _tenClosedMediaStates = <String>[
   'permission',
   'capture_authorized',
@@ -60,8 +62,9 @@ const List<String> _tenClosedMediaStates = <String>[
   'retention_active',
 ];
 
-/// The avatar states with no landed fixture — reported as the P11 open row (they
-/// are NOT `media.states`, but gate ix(a)'s output tracks them explicitly).
+/// The avatar states reached via DERIVATION (table R2/R4 proof seeds), not via a
+/// kernel `media.state` — reported informationally; outside the ten-state
+/// denominator (they are avatar presentation states, not kernel media.states).
 const List<String> _p11AvatarStates = <String>['interrupted', 'handoff'];
 
 /// Normalize the AVC-12 kernel `control_health` to its denominator `media.state`:
@@ -87,7 +90,76 @@ class _FixtureEvidence {
   final String file;
   final Set<String> mediaStates = <String>{}; // from kernel snapshot media_state
   String? controlDenominator; // from normalized control_health
-  String? sessionOutcome; // informational (combination denominator is P1)
+  String? sessionOutcome; // informational (combination denominator is table-named)
+}
+
+/// The denominator + named combinations parsed out of the vendored table.
+class _TableDenominator {
+  _TableDenominator(this.mediaStates, this.controlHealthCombos, this.sessionOutcomes);
+
+  /// `inputs.media_states` — must equal the closed ten.
+  final List<String> mediaStates;
+
+  /// `reachability_named_combinations` control_health entries:
+  /// value (`lost`/`degraded`) → the denominator media.state it evidences.
+  final Map<String, String> controlHealthCombos;
+
+  /// `reachability_named_combinations` session_outcome axis values.
+  final List<String> sessionOutcomes;
+}
+
+/// Resolve the vendored derivation table across both invocation working dirs.
+File? _resolveDerivationTable() {
+  const List<String> candidates = <String>[
+    'packages/avc_contracts/assets/evidence-inputs/avatar-state-derivation-table.yaml',
+    'assets/evidence-inputs/avatar-state-derivation-table.yaml',
+    '../avc_contracts/assets/evidence-inputs/avatar-state-derivation-table.yaml',
+  ];
+  for (final String c in candidates) {
+    final File f = File(c);
+    if (f.existsSync()) return f;
+  }
+  return null;
+}
+
+/// Parse the denominator + named combinations out of the vendored table.
+_TableDenominator? _parseTable(File f) {
+  final Object? doc = loadYaml(f.readAsStringSync());
+  if (doc is! Map) return null;
+
+  final List<String> media = <String>[];
+  final Object? inputs = doc['inputs'];
+  if (inputs is Map) {
+    final Object? ms = inputs['media_states'];
+    if (ms is List) {
+      for (final Object? m in ms) {
+        if (m is String) media.add(m);
+      }
+    }
+  }
+
+  final Map<String, String> controlCombos = <String, String>{};
+  final List<String> outcomes = <String>[];
+  final Object? combos = doc['reachability_named_combinations'];
+  if (combos is List) {
+    for (final Object? c in combos) {
+      if (c is! Map) continue;
+      final String? axis = c['axis']?.toString();
+      if (axis == 'control_health') {
+        final String? v = c['value']?.toString();
+        final String? ev = c['evidences_media_state']?.toString();
+        if (v != null && ev != null) controlCombos[v] = ev;
+      } else if (axis == 'session_outcome') {
+        final Object? vals = c['values'];
+        if (vals is List) {
+          for (final Object? o in vals) {
+            if (o is String) outcomes.add(o);
+          }
+        }
+      }
+    }
+  }
+  return _TableDenominator(media, controlCombos, outcomes);
 }
 
 Directory? _resolveFixtureDir() {
@@ -113,8 +185,7 @@ _FixtureEvidence _evidenceFrom(File f) {
   final Object? snapshot = canonical['snapshot'];
   if (snapshot is! Map) return ev;
 
-  // Kernel snapshot media_state — a closed ten-enum value if present (P12 has not
-  // landed, so this is absent in every seed today).
+  // Kernel snapshot media_state — a closed ten-enum value if present.
   final Object? kernelMedia = snapshot['media_state'];
   if (kernelMedia is String && _tenClosedMediaStates.contains(kernelMedia)) {
     ev.mediaStates.add(kernelMedia);
@@ -122,7 +193,7 @@ _FixtureEvidence _evidenceFrom(File f) {
   // AVC-12 control_health → normalized denominator control media.state.
   ev.controlDenominator =
       _controlHealthToDenominator(snapshot['control_health']?.toString());
-  // AVC-12 session_outcome (informational — the combination denominator is P1).
+  // AVC-12 session_outcome (informational — combination denominator is table-named).
   final Object? outcome = snapshot['session_outcome'];
   if (outcome is String) ev.sessionOutcome = outcome;
   return ev;
@@ -132,17 +203,41 @@ void main() {
   exitCode = runStateReachabilityGate();
 }
 
-/// Runs gate ix(a) and RETURNS the process exit code (0 green-with-tracked-gaps,
-/// 1 regression — an evidenceable-today denominator state lost its fixture, 2
+/// Runs gate ix(a) and RETURNS the process exit code (0 green, 1 regression — a
+/// denominator media.state / table-named combination lost its fixture, 2
 /// infrastructure error), writing its report to stdout/stderr. Standalone
 /// `main()` sets the global exit code from this; the gate-ix union aggregator
 /// (T099) imports and calls it in-process as a distinct check. Never touches the
 /// global `exitCode` itself.
 int runStateReachabilityGate() {
   stdout.writeln('state_reachability_gate (gate ix-a) — denominator: the ten '
-      'closed media.states + AVC-12 control_health/session_outcome combinations '
-      '(P1). Evidence is read from KERNEL snapshot fields ONLY (never the '
-      'presentation media_state, never derived in-app).');
+      'closed media.states + the AVC-12 control_health/session_outcome '
+      'combinations NAMED by the vendored avatar-state derivation table. Evidence '
+      'is read from KERNEL snapshot fields ONLY (never the presentation '
+      'media_state, never derived in-app).');
+
+  // Resolve + parse the vendored derivation table (denominator + named combos).
+  final File? tableFile = _resolveDerivationTable();
+  if (tableFile == null) {
+    stderr.writeln('state_reachability_gate: FAILED — vendored avatar-state '
+        'derivation table not found (run sync_contracts.dart to vendor it; run '
+        'from the app root or packages/avc_contracts).');
+    return 2;
+  }
+  final _TableDenominator? table = _parseTable(tableFile);
+  if (table == null) {
+    stderr.writeln('state_reachability_gate: FAILED — could not parse the vendored '
+        'avatar-state derivation table (${tableFile.path}).');
+    return 2;
+  }
+  // Fail-closed cross-check: the table's denominator IS the closed ten.
+  if (table.mediaStates.toSet().length != _tenClosedMediaStates.length ||
+      !table.mediaStates.toSet().containsAll(_tenClosedMediaStates)) {
+    stderr.writeln('state_reachability_gate: FAILED — derivation table '
+        'inputs.media_states (${table.mediaStates.join(", ")}) is not the closed '
+        'ten (${_tenClosedMediaStates.join(", ")}).');
+    return 2;
+  }
 
   final Directory? dir = _resolveFixtureDir();
   if (dir == null) {
@@ -175,58 +270,68 @@ int runStateReachabilityGate() {
     }
   }
 
-  // Classify each of the ten denominator states.
+  // Classify each of the ten denominator media.states (table-sourced).
   final List<String> evidencedRows = <String>[];
-  final List<String> openP12 = <String>[]; // 8 non-control, fixture-blocked
-  final List<String> openP13 = <String>[]; // control_degraded, fixture-blocked
-  final List<String> regressed = <String>[]; // evidenceable today but MISSING
+  final List<String> regressed = <String>[];
   for (final String state in _tenClosedMediaStates) {
     if (evidencedBy.containsKey(state)) {
       evidencedRows.add('$state  ⇐ ${evidencedBy[state]}');
-    } else if (state == 'control_degraded') {
-      openP13.add(state);
-    } else if (state == 'control_lost') {
-      // Evidenceable today; a miss is a regression, not a tracked gap.
-      regressed.add(state);
     } else {
-      openP12.add(state); // one of the eight non-control media.states
+      regressed.add(state);
     }
   }
 
+  // The control_health/session_outcome COMBINATION half — sourced from the table.
+  final List<String> comboEvidenced = <String>[];
+  final List<String> comboRegressed = <String>[];
+  table.controlHealthCombos.forEach((String value, String evidencesMedia) {
+    if (evidencedBy.containsKey(evidencesMedia)) {
+      comboEvidenced.add('control_health=$value ⇒ $evidencesMedia  '
+          '⇐ ${evidencedBy[evidencesMedia]}');
+    } else {
+      comboRegressed.add('control_health=$value ⇒ $evidencesMedia');
+    }
+  });
+
   // Report.
+  stdout.writeln('\n  DENOMINATOR (table inputs.media_states): '
+      '${_tenClosedMediaStates.length} closed media.states (cross-checked against '
+      'the vendored table).');
   stdout.writeln('\n  EVIDENCED TODAY (${evidencedRows.length}/'
       '${_tenClosedMediaStates.length} denominator media.states):');
   for (final String r in evidencedRows) {
     stdout.writeln('    ✓ $r');
   }
-  stdout.writeln('\n  OPEN TRACKED GAPS (never silently satisfied):');
-  stdout.writeln('    · P13 control_degraded: ${openP13.join(", ")}  '
-      '(no control_health=degraded fixture anywhere upstream)');
-  stdout.writeln('    · P12 eight non-control media.states: ${openP12.join(", ")}  '
-      '(no landed fixture carries a kernel snapshot media_state)');
-  stdout.writeln('    · P11 avatar states: ${_p11AvatarStates.join(", ")}  '
-      '(no interrupted/handoff fixture)');
-  stdout.writeln('    · P1  control_health/session_outcome COMBINATIONS: '
-      'BLOCKED-on-P1 (the derivation table naming the combinations is not landed)');
-  stdout.writeln('\n  session_outcome values seen (informational — combination '
-      'denominator is P1): ${outcomesSeen.isEmpty ? "none" : outcomesSeen.join(", ")}');
+  stdout.writeln('\n  CONTROL_HEALTH/SESSION_OUTCOME COMBINATIONS '
+      '(table reachability_named_combinations):');
+  for (final String r in comboEvidenced) {
+    stdout.writeln('    ✓ $r');
+  }
+  stdout.writeln('    · session_outcome axis values (enter only via R3; add NO new '
+      'denominator media.state): ${table.sessionOutcomes.join(", ")}');
+  stdout.writeln('    · session_outcome values seen in fixtures (informational): '
+      '${outcomesSeen.isEmpty ? "none" : outcomesSeen.join(", ")}');
+  stdout.writeln('    · avatar states ${_p11AvatarStates.join(", ")} are reached '
+      'via derivation (table R2/R4 proof seeds), NOT kernel media.states — outside '
+      'this denominator.');
 
-  // Verdict. The sole denominator state evidenceable TODAY is control_lost; its
-  // regression is the only hard failure. Everything else is a KNOWN tracked
-  // prerequisite (P11/P12/P13/P1) — reported open, never silently satisfied.
-  final bool controlLostEvidenced = evidencedBy.containsKey('control_lost');
-  if (regressed.isNotEmpty || !controlLostEvidenced) {
-    stderr.writeln('\nstate_reachability_gate: FAILED — evidenceable-today '
-        'denominator state(s) NOT evidenced from any fixture kernel field: '
-        '${regressed.join(", ")}. control_lost MUST be evidenceable today '
-        '(control-lost-failure.yaml snapshot control_health).');
+  // Verdict. With the P12/P13 fixtures vendored + the table landed, every closed
+  // media.state and every table-named control_health combination MUST be
+  // kernel-evidenced; a miss is a regression (never a tracked gap).
+  if (regressed.isNotEmpty || comboRegressed.isNotEmpty) {
+    stderr.writeln('\nstate_reachability_gate: FAILED — denominator state(s) / '
+        'table-named combination(s) NOT evidenced from any fixture kernel field: '
+        '${<String>[...regressed, ...comboRegressed].join(", ")}. With the P12/P13 '
+        'fixtures vendored + the derivation table landed, every closed media.state '
+        'and named control_health combination MUST be kernel-evidenced.');
     return 1;
   }
 
-  stdout.writeln('\nstate_reachability_gate: GREEN-WITH-TRACKED-GAPS — every '
-      'denominator state evidenceable today is evidenced (control_lost); the '
-      'remaining rows are the explicit, tracked P11/P12/P13/P1 prerequisites '
-      '(gaps auto-close when the upstream fixture/table lands).');
+  stdout.writeln('\nstate_reachability_gate: GREEN — every one of the '
+      '${_tenClosedMediaStates.length} closed media.states and every table-named '
+      'control_health/session_outcome combination is kernel-evidenced '
+      '(control_degraded is no longer an open tracked gap). Any future loss is a '
+      'regression, not a tracked gap.');
   return 0;
 }
 

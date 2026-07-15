@@ -11,26 +11,29 @@
 //     selector library depends ONLY on the normalized view-state and returns an
 //     enum — it structurally cannot author an authority axis.
 //
-// INTERIM INVARIANTS until P1 (settled law — data-model §6/§7). The AUTHORITATIVE
-// neutral four-axis derivation table (the ten closed `media.states` + AVC-12
-// `control_health`/`session_outcome` → the six states) is an upstream openxFactory
-// prerequisite (P1) with no owning task yet (an escalation). This gate is
-// therefore scoped to the NORMATIVE INTERIM INVARIANTS today; it is BLOCKED-on-P1
-// for the authoritative-table half. When P1 lands, the vendored neutral table is
-// validated through the SAME seam via `--table <path>` (change task 9.3 re-sync)
-// — the gate already checks a supplied table against both the invariants and the
-// live selector, so wiring the landed table in is the only remaining step.
+// TABLE-VALIDATED (contract-v1.12 realization; adopt-avatar-client-lab-candidates
+// task 6.2). The AUTHORITATIVE neutral four-axis derivation table (the ten closed
+// `media.states` + AVC-12 `control_health`/`session_outcome` → the six states) has
+// LANDED upstream and is vendored as a pinned evidence input. This gate validates
+// the LIVE selector against the VENDORED table: the exhaustive invariant
+// enumeration (below) PLUS the table's `media_state_map` (R5 base) +
+// `processing_overlay` — asserting `deriveAvatarState` derives exactly what the
+// table declares for every named axis combination. The table is LAW: any
+// disagreement is fixed in the APP selector, never in the vendored table. An
+// explicit `--table <path.json>` still overrides for a scratch violation fixture.
 //
-// Standalone-runnable; NO melos wiring (deferred to T100/Polish). Exits NON-ZERO
-// on any violation, zero when clean.
+// Wired into `melos run ci` (gate vi); it auto-discovers the vendored table. Exits
+// NON-ZERO on any violation, zero when clean.
 //   Run:   dart run packages/avc_session/tool/authority_derivation_gate.dart
 //   Table: dart run packages/avc_session/tool/authority_derivation_gate.dart --table <path.json>
 //
-// Purity: pure Dart, file I/O only (no wall clock, no entropy, no network class)
-// — it stays green under the determinism + import-split guards, which scan tool/.
+// Purity: pure Dart, file I/O + YAML parse only (no wall clock, no entropy, no
+// network class) — it stays green under the determinism + import-split guards.
 
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:yaml/yaml.dart';
 
 import 'package:avc_session/avc_session.dart';
 
@@ -228,6 +231,108 @@ List<String> _checkTable(String path) {
   return violations;
 }
 
+/// Validate the LIVE selector against the VENDORED neutral derivation table
+/// (YAML): every `media_state_map` (R5 base) entry + the `processing_overlay`
+/// output must resolve identically through `deriveAvatarState`. The control axis
+/// is held consistent — the two control media.states (`control_lost` /
+/// `control_degraded`) are "handled at R1", so they are tested under their
+/// compromised control axis; the rest resolve under healthy control. The
+/// control/handoff/fail-closed invariant rules are covered by the exhaustive
+/// live-selector enumeration in [_checkLiveSelector], so they are not re-walked
+/// here. The table is LAW: a disagreement is fixed in the APP, never the table.
+List<String> _checkYamlTable(File file) {
+  final List<String> violations = <String>[];
+  final Object? doc = loadYaml(file.readAsStringSync());
+  if (doc is! Map) {
+    return <String>['derivation table is not a YAML mapping: "${file.path}"'];
+  }
+  var checked = 0;
+
+  final Object? map = doc['media_state_map'];
+  if (map is! Map || map.isEmpty) {
+    violations.add('derivation table has no `media_state_map`');
+  } else {
+    for (final MapEntry<Object?, Object?> e in map.entries) {
+      final String media = e.key.toString();
+      final ControlState control =
+          (media == 'control_lost' || media == 'control_degraded')
+              ? _normalizeControl(media) // handled at R1 — consistent axis
+              : ControlState.healthy;
+      checked += _checkTableRow(
+        control: control,
+        media: media,
+        expectName: e.value.toString(),
+        where: 'media_state_map[$media]',
+        violations: violations,
+      );
+    }
+  }
+
+  // processing_overlay: a command in flight projects to presentation
+  // media_state `processing` and must derive the overlay output (thinking).
+  final Object? overlay = doc['processing_overlay'];
+  if (overlay is Map && overlay['output'] != null) {
+    checked += _checkTableRow(
+      control: ControlState.healthy,
+      media: 'processing',
+      expectName: overlay['output'].toString(),
+      where: 'processing_overlay',
+      violations: violations,
+    );
+  }
+
+  stdout.writeln('  · table: checked $checked named axis combination(s) from '
+      '"${file.path}" (media_state_map R5 base + processing_overlay); the '
+      'control/handoff/fail-closed invariant rules are covered by the exhaustive '
+      'live-selector enumeration.');
+  return violations;
+}
+
+/// Check one table-declared (view → expected avatar state) mapping against BOTH
+/// the invariants and the live selector. Returns 1 (a row was checked).
+int _checkTableRow({
+  required ControlState control,
+  required String media,
+  required String expectName,
+  required String where,
+  required List<String> violations,
+}) {
+  final NormalizedViewState view = _view(control: control, media: media);
+  final AvatarPresentationState derived = deriveAvatarState(view);
+  final AvatarPresentationState? expect = _stateByName(expectName);
+  if (expect == null) {
+    violations.add('$where: unknown expected state "$expectName"');
+    return 1;
+  }
+  // (a) the DECLARED mapping must itself satisfy the invariants;
+  violations.addAll(_invariantViolations(view, expect)
+      .map((String s) => '$where (declared): $s'));
+  // (b) the declared mapping must agree with the live selector.
+  if (expect != derived) {
+    violations.add('$where: table maps media=$media (control=${control.name}) to '
+        '${expect.name} but the selector derives ${derived.name} — fix the APP '
+        'selector to implement the table, never the vendored table');
+  }
+  // (c) belt-and-braces: the derived state must satisfy the invariants too.
+  violations.addAll(_invariantViolations(view, derived)
+      .map((String s) => '$where (derived): $s'));
+  return 1;
+}
+
+/// Resolve the vendored neutral derivation table across invocation working dirs.
+File? _resolveVendoredTable() {
+  const List<String> candidates = <String>[
+    'packages/avc_contracts/assets/evidence-inputs/avatar-state-derivation-table.yaml',
+    '../avc_contracts/assets/evidence-inputs/avatar-state-derivation-table.yaml',
+    'assets/evidence-inputs/avatar-state-derivation-table.yaml',
+  ];
+  for (final String c in candidates) {
+    final File f = File(c);
+    if (f.existsSync()) return f;
+  }
+  return null;
+}
+
 ControlState _normalizeControl(String? raw) {
   switch (raw) {
     case 'healthy':
@@ -272,25 +377,34 @@ String? _tableArg(List<String> args) {
 void main(List<String> args) {
   stdout.writeln('authority_derivation_gate (gate vi) — presentation state is a '
       'pure function of authority; control_lost/control_degraded NEVER derive '
-      'speaking. INTERIM INVARIANTS until P1 (authoritative table half '
-      'BLOCKED-on-P1).');
+      'speaking. Validated against the invariants AND the vendored neutral '
+      'derivation table (media_state_map + processing_overlay).');
 
   final List<String> violations = <String>[];
   violations.addAll(_checkLiveSelector());
   violations.addAll(_checkNoAuthorityEmission());
 
-  final String? table = _tableArg(args);
-  if (table != null) {
-    violations.addAll(_checkTable(table));
+  // The authoritative neutral derivation table (P1) has LANDED + is vendored:
+  // validate the live selector against it. An explicit --table <path.json>
+  // overrides for a scratch violation fixture (JSON rows shape).
+  final String? tableArg = _tableArg(args);
+  if (tableArg != null) {
+    violations.addAll(_checkTable(tableArg));
   } else {
-    stdout.writeln('  · table: none supplied — the authoritative neutral '
-        'derivation table (P1) is not yet landed; validating the interim '
-        'invariants only (pass --table <path.json> to validate a table).');
+    final File? vendored = _resolveVendoredTable();
+    if (vendored == null) {
+      violations.add('the vendored avatar-state derivation table was not found '
+          '(assets/evidence-inputs/avatar-state-derivation-table.yaml) — run '
+          'sync_contracts.dart to vendor it, or pass --table <path.json>');
+    } else {
+      violations.addAll(_checkYamlTable(vendored));
+    }
   }
 
   if (violations.isEmpty) {
     stdout.writeln('authority_derivation_gate: OK — the selector is a pure '
-        'function of authority and satisfies every interim invariant.');
+        'function of authority, satisfies every invariant, and resolves every '
+        'named axis combination in the vendored derivation table identically.');
     return;
   }
 
