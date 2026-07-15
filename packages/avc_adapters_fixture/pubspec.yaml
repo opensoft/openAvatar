@@ -8,6 +8,12 @@ resolution: workspace
 environment:
   sdk: ^3.12.0
 
+dependencies:
+  # Workspace-internal (resolved from the pub workspace — no published version to
+  # pin). The fixture adapters implement the avc_session ports (Clock, IdSource,
+  # SessionTransport, CommandSink) and emit its InboundFrame union.
+  avc_session: any
+
 dev_dependencies:
   lints: ^5.0.0
   test: ^1.25.0

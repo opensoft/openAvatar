@@ -11,6 +11,11 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # The six avatar presentation states (AvatarPresentationState) the AvatarView
+  # seam presents — a PURE Dart type from the session core. A Flutter package may
+  # depend on a pure package (the split only forbids the reverse). Workspace
+  # sibling — resolves from the pub workspace.
+  avc_session: any
 
 dev_dependencies:
   flutter_test:

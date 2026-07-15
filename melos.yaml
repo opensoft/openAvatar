@@ -1,16 +1,32 @@
 # Thin melos runner for the Avatar Client Lab monorepo.
 #
 # Packages are discovered from the pub workspace (root pubspec.yaml `workspace:`).
-# Scripts here are the OFFLINE developer/CI entry points. The `ci` script is a
-# scaffold that aggregates only what exists after Phase 1 Setup — analyze +
-# import-split guard + determinism guard + pure-package tests. It GROWS into the
-# full nine-gate offline suite in T100 (do not add gates here until they exist).
+# Scripts here are the OFFLINE developer/CI entry points. `melos run ci` is the
+# FINALIZED (T100) offline NINE-gate suite: the three standalone static guards
+# (T005 import-split, T006 determinism, T017 gen_contracts --check) + `analyze`,
+# then ALL NINE gates in the MANDATED ORDER — (ii) verify_pin FIRST, (i) both
+# lanes, (iii) replay determinism, (iv) golden, (v) accessibility, (vi) authority
+# derivation, (vii) production boundary (boundary_check + production_boundary),
+# (viii) fail-closed seam, (ix) evidence-completeness UNION — then ALL package
+# tests (pure `test` + `test-flutter`). Every step makes ZERO network calls.
+#
+# THE PLATFORM SPLIT (locked decisions 4 + 5) is honored BY THE GATE STEPS
+# THEMSELVES, so `melos run ci` is safe to run unchanged on the Linux AND Windows
+# CI jobs: gate (iv) `gate-golden` runs the tagged `flutter test -t golden`, whose
+# golden tests each carry a per-test `skip: !Platform.isLinux` guard — the
+# AUTHORITATIVE pixel goldens EXECUTE on Linux (this bench + the Linux CI job) and
+# SKIP on Windows; gate (v) `gate-accessibility` is qualified on the Windows CI
+# job. On THIS Linux bench `melos run ci` runs EVERYTHING incl. the pixel goldens
+# and exits 0 end-to-end. The web CI job — its runner is Linux, so it cannot lean
+# on the golden skip guard — runs `ci-agnostic` instead (the seven platform-neutral
+# gates + guards + pure tests, minus the two platform-split gates) plus a headless-
+# Chrome widget/a11y smoke. The CI matrix is finalized in T101 (ci.yaml).
 #
 # EXECUTION NOTE: on the bench toolchain (melos 8 + Dart pub workspaces), melos
 # executes the IDENTICAL `melos:` block in the workspace-root pubspec.yaml, not
 # this file — this melos.yaml is the thin declared source-of-truth (T003/T008)
 # and human reference. KEEP THE TWO IN SYNC; edit both when the scripts change
-# (e.g. when T100 finalizes `ci`).
+# (both were finalized together for T100).
 name: avatar_client_lab
 
 scripts:
@@ -25,6 +41,15 @@ scripts:
     description: Run the pure-package unit tests headlessly (dart test).
     run: melos exec --no-flutter --fail-fast --concurrency 1 -- dart test
 
+  test-flutter:
+    # The Flutter-package (avatar_view, ui_kit, app) widget + in-process semantics
+    # tests, EXCEPT the pixel goldens (`-x golden`) — gate (iv) `gate-golden` owns
+    # those. On Linux the goldens are additionally covered by gate-golden; on
+    # Windows the golden tests self-skip. This step completes "all package tests"
+    # for `melos run ci` (the pure `test` above + this). Offline, VM (dart:vm).
+    description: Run the Flutter-package widget/semantics tests headlessly, except pixel goldens.
+    run: melos exec --flutter --fail-fast --concurrency 1 -- flutter test -x golden
+
   guard-import-split:
     description: >
       T005 pure/Flutter import-split guard — fails if any PURE package
@@ -37,12 +62,184 @@ scripts:
       DateTime.now, Random, or socket/network dart:io in its runtime surface.
     run: dart run packages/avc_contracts/tool/determinism_guard.dart
 
-  ci:
+  gate-verify-pin:
     description: >
-      Offline gate aggregate (Phase 1 scaffold; finalized to the nine gates in
-      T100). Runs analyze + import-split guard + determinism guard + pure tests.
+      Gate (ii) verify_pin (T016) — RUNS FIRST among the CI gates. Fail-closed,
+      OFFLINE content-addressed pin check over the vendored assets + the baked
+      contract_pin.yaml: rejects a tag-only/commit-less pin (rule 1), fails on any
+      per-file SHA-256 drift before any test (rule 2), requires the v1.8 set
+      present/enumerated (rule 4), and enforces the P10 exactly-22 count (rule 5b).
+      Never reads the published aggregate manifest / upstream tree / network (the
+      live manifest cross-check, rule 3, is a sync-time obligation in
+      sync_contracts.dart, not a CI check).
+    run: dart run packages/avc_contracts/tool/verify_pin.dart
+
+  gate-schema-conformance:
+    description: >
+      Gate (i) Lane 1 (T019) — replays contracts/avatar-client/fixtures/index.yaml
+      through the REAL draft-2020-12 validator (T010, Workiva json_schema); the
+      eight schema-conformance classes must each agree EXACTLY. Offline,
+      platform-agnostic. (release_pin_cases are gate ii / verify_pin, not here.)
+    run: dart run packages/avc_contracts/tool/schema_conformance.dart
+
+  gate-afuv-conformance:
+    description: >
+      Gate (i) Lane 2 (T021) — replays the TWELVE
+      examples/avatar-first-ui/fixtures/negative/* cases through the BOUNDED AFUV
+      Dart port (lib/afuv/afuv_rules.dart, only the ten named rule codes); each
+      negative's declared expect_error must fire EXACTLY. Offline,
+      platform-agnostic. The upstream validate-avatar-first-ui.py stays
+      authoritative; this is a conformance mirror proven by replay (PO RULING 1).
+    run: dart run packages/avc_contracts/tool/afuv_conformance.dart
+
+  gate-replay-determinism:
+    description: >
+      Gate (iii) replay_determinism (T043) — replays EVERY canonical vendored
+      deterministic seed TWICE through the M0 replay path (m0FramesFromSeed →
+      FixtureScenarioTransport on a VirtualClock → foldTransport) and asserts the
+      two folds are BYTE-IDENTICAL (SC-001 / AFU-008-S01). Any divergence is a
+      determinism bug — fix the bug, never widen a tolerance; exits non-zero.
+      Offline, platform-agnostic.
+    run: dart run packages/avc_session/tool/replay_determinism.dart
+
+  guard-gen-contracts:
+    description: >
+      T017 gen_contracts --check — regenerates the closed registry enums from the
+      vendored registry YAML and FAILS on any divergence from the committed
+      lib/registries enums (research R5). Offline, platform-agnostic static guard.
+    run: dart run packages/avc_contracts/tool/gen_contracts.dart --check
+
+  gate-authority-derivation:
+    description: >
+      Gate (vi) authority_derivation (T073) — presentation state is a PURE function
+      of media/control authority; control_lost/control_degraded never map to
+      speaking; the client emits no authoritative event and executes no tool call.
+      Validates the interim normative invariants (the P1 neutral table wires in
+      when it lands). Pure Dart, offline, platform-agnostic.
+    run: dart run packages/avc_session/tool/authority_derivation_gate.dart
+
+  gate-boundary-check:
+    description: >
+      Gate (vii) part 1 — boundary_check (T028/T096): rejects any diff that touches
+      a neutral contract/registry/shared-conformance-fixture path FROM WITHIN the
+      app (FR-037). Pure Dart, offline, platform-agnostic.
+    run: dart run packages/avc_contracts/tool/boundary_check.dart
+
+  gate-production-boundary:
+    description: >
+      Gate (vii) part 2 — production_boundary_gate (T096): the harness is compiled
+      out of + asserted absent from production; the owned surface holds no provider
+      credential / live model call / WebRTC media plane / session-broker network
+      client (RBG-001/FR-002). Pure Dart, offline, platform-agnostic.
+    run: dart run packages/avc_contracts/tool/production_boundary_gate.dart
+
+  gate-fail-closed-seam:
+    description: >
+      Gate (viii) fail_closed_seam (T097) — the deferred live ports' fixture-adapter
+      defaults hold the interface-lock closed set (offline_drafts disabled,
+      attachments reference_only, second_instance denied, reserved mode/gate
+      preflight-fails-to-text_or_handoff). Pure Dart, offline, platform-agnostic.
+    run: dart run packages/avc_adapters_fixture/tool/fail_closed_seam_gate.dart
+
+  gate-evidence-completeness:
+    description: >
+      Gate (ix) evidence_completeness UNION aggregator (T099) — runs the two
+      DISTINCT checks, neither subsuming the other: (ix a) state_reachability (T075)
+      + (ix b) scenario_resolution (T098). Combines exit semantics (highest child
+      code wins) + a merged gap report; green-with-tracked-gaps carries through.
+      Reads ONLY vendored assets; never reads openxFactory at CI. Pure Dart,
+      offline, platform-agnostic.
+    run: dart run packages/avc_contracts/tool/evidence_completeness_gate.dart
+
+  gate-golden:
+    description: >
+      Gate (iv) golden (T044/T053/T064/T074) — frame-exact widget/avatar pixel
+      goldens via `flutter test -t golden` with the bundled pinned font +
+      version-pinned SDK. Each golden test carries a per-test `skip:
+      !Platform.isLinux` guard, so the AUTHORITATIVE pixel goldens EXECUTE on Linux
+      (this bench + the Linux CI job) and SKIP on Windows — which is why gate (iv)
+      is a safe member of the `ci` aggregate on every VM platform (locked decision
+      5). The web CI job runs `ci-agnostic` instead (its Linux runner would
+      otherwise execute the goldens). A flake is ALWAYS a determinism bug to fix,
+      never a tolerance to widen (the renderer owns no clock; phase is injected).
+      Offline.
+    run: melos exec --scope="app" --scope="avatar_view" -- flutter test -t golden
+
+  gate-accessibility:
+    description: >
+      Gate (v) accessibility (T087) — the eleven accessibility_baseline capabilities
+      as gating tests + keyboard-only F1–F4 completion + per-state non-color-cue
+      presence, asserting the IN-PROCESS Flutter semantics tree OFFLINE (no live AT,
+      no network). QUALIFIED ON WINDOWS DESKTOP (locked decision 4). A member of the
+      `ci` aggregate — it runs on the Linux bench (VM) and gates on the Windows CI
+      job (the qualified desktop). On the web CI job the AA-bearing capabilities are
+      exempt (no web AA claim, FR-041); web a11y is the separate headless-Chrome
+      smoke, so `ci-agnostic` (the web backbone) omits this gate. Offline.
+    run: dart run packages/app/tool/accessibility_gate.dart
+
+  ci-agnostic:
+    description: >
+      PLATFORM-AGNOSTIC offline gate subset (T100 / T101) — the SEVEN pure-Dart
+      gates that evaluate IDENTICALLY on every platform, plus the three static
+      guards + analyze + the pure package tests, WITHOUT the two platform-split
+      gates (iv golden, v accessibility). CANONICAL ORDER mirrors `ci`: guards +
+      analyze, then (ii) verify_pin FIRST, (i) both lanes, (iii) replay_determinism,
+      (vi) authority_derivation, (vii) production boundary, (viii) fail_closed_seam,
+      (ix) evidence_completeness UNION — then the pure tests. The CI matrix (T101)
+      runs THIS on the web job (whose Linux runner would otherwise execute the
+      Linux-only pixel goldens); the web widget/a11y coverage is the separate
+      headless-Chrome smoke. ZERO network calls.
     steps:
       - analyze
       - guard-import-split
       - guard-determinism
+      - guard-gen-contracts
+      - gate-verify-pin
+      - gate-schema-conformance
+      - gate-afuv-conformance
+      - gate-replay-determinism
+      - gate-authority-derivation
+      - gate-boundary-check
+      - gate-production-boundary
+      - gate-fail-closed-seam
+      - gate-evidence-completeness
       - test
+
+  ci:
+    description: >
+      FINALIZED offline NINE-gate suite (T100). CANONICAL ORDER: the three static
+      guards (T005 import-split, T006 determinism, T017 gen_contracts --check) +
+      analyze, then ALL NINE gates in the MANDATED ORDER — (ii) verify_pin FIRST,
+      (i) both lanes (Lane 1 schema-conformance + Lane 2 AFUV semantic-conformance),
+      (iii) replay_determinism, (iv) golden, (v) accessibility, (vi)
+      authority_derivation, (vii) production boundary (boundary_check +
+      production_boundary_gate), (viii) fail_closed_seam, (ix) evidence_completeness
+      UNION — then ALL package tests (pure `test` + `test-flutter`). ZERO network
+      calls. PLATFORM SPLIT (locked decisions 4 + 5) is honored BY THE GATE STEPS
+      THEMSELVES, so `melos run ci` is safe on the Linux AND Windows CI jobs
+      unchanged: gate (iv) gate-golden runs `flutter test -t golden`, whose goldens
+      carry a per-test `skip: !Platform.isLinux` guard — the authoritative pixel
+      goldens EXECUTE on Linux (this bench) and SKIP on Windows; gate (v)
+      gate-accessibility runs the in-process a11y semantics suites (qualified on the
+      Windows CI job). The web CI job runs `ci-agnostic` instead (its Linux runner
+      would otherwise execute the goldens) + a headless-Chrome smoke. On THIS Linux
+      bench `melos run ci` runs EVERYTHING incl. the pixel goldens and exits 0
+      end-to-end.
+    steps:
+      - analyze
+      - guard-import-split
+      - guard-determinism
+      - guard-gen-contracts
+      - gate-verify-pin
+      - gate-schema-conformance
+      - gate-afuv-conformance
+      - gate-replay-determinism
+      - gate-golden
+      - gate-accessibility
+      - gate-authority-derivation
+      - gate-boundary-check
+      - gate-production-boundary
+      - gate-fail-closed-seam
+      - gate-evidence-completeness
+      - test
+      - test-flutter

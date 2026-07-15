@@ -1,0 +1,14 @@
+# flutter test configuration for the `app` package.
+#
+# Declares the `golden` tag used by the authoritative pixel-golden suites
+# (VP-01, T033; gate iv) so `flutter test` does not warn about an undeclared
+# tag, and so the CI matrix (T101) can select/exclude goldens by tag —
+# authoritative pixel goldens run on the Linux CI job ONLY (locked decision 5);
+# Windows/web exclude them with `-x golden` while the per-test
+# `skip: !Platform.isLinux` guard is the in-suite backstop.
+#
+# Selection examples (from packages/app):
+#   flutter test -t golden        # only the pixel-golden suites (Linux)
+#   flutter test -x golden        # everything except pixel goldens (Windows/web)
+tags:
+  golden:

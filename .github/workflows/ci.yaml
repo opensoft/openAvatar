@@ -1,17 +1,17 @@
 # =============================================================================
-# Avatar Client Lab — CI gate-matrix TEMPLATE (source of truth).  [T007]
+# Avatar Client Lab — CI gate-matrix TEMPLATE (source of truth).  [T007 / T101]
 # =============================================================================
 # GitHub Actions discovers workflows ONLY at the codexFactory REPO ROOT
 # `.github/workflows/`, so this app-nested file never triggers on its own. At
-# integration a thin repo-root CALLER (finalized in T101) runs `melos run ci`
-# against `apps/avatar-client-lab/`; this template is the matrix contract that
-# caller mirrors. Until then it is documentation-as-template (valid YAML,
-# non-triggering).
+# integration a thin repo-root CALLER (integration-time step recorded in T007,
+# an adjudicated analyze disposition) runs the melos gate suite against
+# `apps/avatar-client-lab/`; this template is the matrix contract that caller
+# mirrors. Until then it is documentation-as-template (valid YAML, non-triggering).
 #
 # LOCKED LAW encoded here:
 #   * OFFLINE (SC-003): every matrix job declares `offline: true` — the nine
 #     gates make ZERO network calls. Package resolution uses a warm, pinned
-#     cache with `--offline`; the gate steps themselves never touch the network.
+#     cache with PUB_OFFLINE; the gate steps themselves never touch the network.
 #   * PLATFORM SPLIT (locked decisions 4 + 5): Linux / Windows / headless-Chrome
 #     web. Authoritative pixel GOLDENS run on the LINUX job ONLY (bundled pinned
 #     font + version-pinned SDK). Windows + web run every test EXCEPT pixel
@@ -20,8 +20,23 @@
 #   * A golden flake is always a determinism bug to FIX, never a tolerance to
 #     widen (the renderer owns no clock; phase is injected).
 #
-# The concrete gate steps below GROW into the full nine-gate suite in T100/T101;
-# today they exercise the Phase-1 static/determinism substrate that exists.
+# FINALIZED (T101): the split is realized through the finalized melos aggregate.
+#   * Linux + Windows run `melos run ci` — the full offline NINE-gate suite + the
+#     three static guards + all package tests. The two platform-split gates ride
+#     INSIDE it: gate (iv) `gate-golden` runs `flutter test -t golden`, whose
+#     golden tests each carry `skip: !Platform.isLinux` — the pixel goldens EXECUTE
+#     on the Linux job and SKIP on Windows; gate (v) `gate-accessibility` is the
+#     in-process a11y semantics gate, QUALIFIED on the Windows desktop job. So
+#     `melos run ci` is the SAME command on both and needs no per-platform edits.
+#   * The web job's runner is Linux, so it cannot lean on the golden skip guard —
+#     it runs `melos run ci-agnostic` (the seven platform-neutral gates + guards +
+#     pure tests, MINUS the two platform-split gates) and then a headless-Chrome
+#     widget/a11y SMOKE (`flutter test -x golden --platform chrome`). AA-bearing
+#     accessibility capabilities are EXEMPT on canvas web (no web AA claim, FR-041).
+#   * The three static guards run on ALL THREE platforms — as an explicit step here
+#     AND as the canonical first steps of `ci` / `ci-agnostic`.
+# The codexFactory REPO-ROOT caller stays OUT of scope (nothing is created at the
+# repo root here).
 # =============================================================================
 
 name: avatar-client-lab-ci-template
@@ -50,26 +65,29 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Linux — the authoritative pixel-golden job (gate iv) + full suite.
+          # Linux — the authoritative pixel-golden job (gate iv executes here) +
+          # the full offline nine-gate suite via `melos run ci`.
           - platform: linux
             runner: ubuntu-latest
             offline: true
+            ci_script: ci
             run_goldens: true
-            test_platform: vm
-          # Windows — accessibility-qualified desktop (gate v); every test
-          # EXCEPT pixel goldens.
+          # Windows — accessibility-qualified desktop (gate v gates here); the full
+          # nine-gate suite via `melos run ci`, whose goldens SELF-SKIP off-Linux —
+          # so this job runs every test EXCEPT the pixel goldens.
           - platform: windows
             runner: windows-latest
             offline: true
+            ci_script: ci
             run_goldens: false
-            test_platform: vm
-          # Web — headless-Chrome smoke; every test EXCEPT pixel goldens; no AA
-          # claim (documented WCAG exception register).
+          # Web — headless-Chrome smoke; runs `melos run ci-agnostic` (the seven
+          # platform-neutral gates, NO goldens) + a Chrome widget/a11y smoke; every
+          # test EXCEPT pixel goldens; no AA claim (documented WCAG exception).
           - platform: web
             runner: ubuntu-latest
             offline: true
+            ci_script: ci-agnostic
             run_goldens: false
-            test_platform: chrome
     env:
       # Every job declares offline: true (mirrors the matrix flag into the env
       # so gate steps can assert the offline law).
@@ -79,44 +97,56 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Assert offline job
+        shell: bash  # cross-platform (windows-latest ships Git Bash) — fail-fast + POSIX `test`
         run: |
-          echo "platform=${{ matrix.platform }} offline=${{ matrix.offline }} goldens=${{ matrix.run_goldens }}"
+          echo "platform=${{ matrix.platform }} offline=${{ matrix.offline }} ci_script=${{ matrix.ci_script }} goldens=${{ matrix.run_goldens }}"
           test "${{ matrix.offline }}" = "true"
 
-      # Provision the FVM-pinned SDK (3.44.4) from the runner's warm cache — no
-      # network fetch. Finalized in T101 (the caller pins the exact SDK + font).
+      # Provision the FVM-pinned SDK (3.44.4 → Dart 3.12.2) from the runner's warm
+      # cache — NO network fetch (offline law). The exact version is pinned in
+      # .fvmrc and re-pinned in the golden config (T044); the Linux golden job is
+      # frame-exact against that pin + the bundled pinned font.
       - name: Provision pinned Flutter/Dart SDK (${{ env.FLUTTER_VERSION }})
-        run: echo "SDK provisioning is finalized by the repo-root caller (T101)."
+        run: fvm use "${{ env.FLUTTER_VERSION }}" --force  # from warm cache; offline
 
       - name: Resolve workspace (offline)
         run: dart pub get --offline
 
-      # Static guards — platform-agnostic + offline, run on ALL three platforms
-      # (import-split T005, determinism T006, enum-drift gen_contracts --check
-      # T017 once it lands). Wired via melos (T100).
-      - name: Static guards (import-split + determinism)
+      # ---- Three standalone STATIC GUARDS — ALL THREE PLATFORMS ----------------
+      # Platform-agnostic + offline (matches T006/T017): T005 pure/Flutter
+      # import-split lint, T006 determinism forbidden-API grep, T017 gen_contracts
+      # --check enum-drift. Single source of truth = the melos scripts; the offline
+      # gate suite (`melos run ${{ matrix.ci_script }}`) below ALSO runs these as
+      # its canonical first steps — they are listed explicitly here to honor "the
+      # three static guards run on all three platforms".
+      - name: Static guards (import-split + determinism + enum-drift) — all platforms
+        shell: bash  # cross-platform + fail-fast (`set -e` semantics) on every runner
         run: |
-          dart run packages/avc_contracts/tool/import_split_check.dart
-          dart run packages/avc_contracts/tool/determinism_guard.dart
+          set -euo pipefail
+          dart run melos run guard-import-split
+          dart run melos run guard-determinism
+          dart run melos run guard-gen-contracts
 
-      # Gate aggregate — analyze + guards + pure-package tests today; grows to
-      # gates i–iii, vi–ix in T100. Offline on all platforms.
-      - name: Gates — melos run ci (offline)
-        run: dart run melos run ci
+      # ---- OFFLINE GATE SUITE (T100) — ALL THREE PLATFORMS ---------------------
+      # Linux + Windows: `melos run ci` — the full offline NINE-gate suite in the
+      # mandated order [(ii) verify_pin FIRST, (i) both lanes, (iii) replay
+      # determinism, (iv) golden, (v) accessibility, (vi) authority derivation,
+      # (vii) production boundary, (viii) fail-closed seam, (ix) evidence-
+      # completeness UNION] + the three static guards + ALL package tests. Gate
+      # (iv)'s pixel goldens EXECUTE on Linux and SELF-SKIP on Windows (`skip:
+      # !Platform.isLinux`); gate (v) accessibility is QUALIFIED/gating on Windows.
+      # Web: `melos run ci-agnostic` — the seven platform-neutral gates only (its
+      # Linux runner would otherwise execute the Linux-only goldens); the web
+      # widget/a11y coverage is the Chrome smoke below. ZERO network calls.
+      - name: Offline gate suite — melos run ${{ matrix.ci_script }}
+        run: dart run melos run ${{ matrix.ci_script }}
 
-      # Gate iv — authoritative pixel goldens: LINUX ONLY. A flake here is a
-      # determinism bug to fix; never widen tolerance.
-      - name: Gate iv — pixel goldens (Linux only)
-        if: ${{ matrix.run_goldens }}
-        run: echo "Run authoritative goldens here (finalized T044/T101, Linux only)."
-
-      # Gate v — accessibility: gating on Windows desktop; web = headless-Chrome
-      # smoke with AA-bearing capabilities exempt (no web AA claim).
-      - name: Gate v — accessibility (Windows gating; web smoke, no AA claim)
-        if: ${{ matrix.platform != 'linux' }}
-        run: echo "a11y gate — qualified on Windows desktop; web smoke only (T087/T101)."
-
-      # Web smoke — headless-Chrome, every test except pixel goldens.
-      - name: Web headless-Chrome smoke
+      # ---- Web = headless-Chrome SMOKE, every test EXCEPT pixel goldens --------
+      # The Flutter widget + a11y suites on headless Chrome; goldens excluded
+      # (`-x golden`; they are Linux-VM only + import dart:io). AA-bearing
+      # accessibility capabilities are EXEMPT on canvas web (no web AA claim —
+      # FR-041 / the canvas WCAG 2.2 exception register); the a11y suites run here
+      # only as a smoke.
+      - name: Web headless-Chrome smoke (every test except goldens; no AA claim)
         if: ${{ matrix.platform == 'web' }}
-        run: echo "flutter test --platform chrome (headless) — finalized T101."
+        run: melos exec --flutter -- flutter test -x golden --platform chrome

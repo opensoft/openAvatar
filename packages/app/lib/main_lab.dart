@@ -1,0 +1,548 @@
+// The XF_LAB developer harness entrypoint — the FULL lab harness (T086 — US5 /
+// F4; FR-032/FR-031; contracts/shell-and-ui.md § Keyboard focus note).
+//
+// COMPILED OUT OF PRODUCTION: this is the DEV harness entrypoint, distinct from
+// the production `main.dart` (T088). It is gated by the `XF_LAB` compile-out
+// ([kHarnessCompiledIn] via `bool.fromEnvironment`): the harness runs only when
+// built with `--dart-define=XF_LAB=true`; the production build never compiles this
+// surface, and every harness widget mounts behind a [HarnessBoundary] that trips
+// an assertion in a non-lab build (FR-031). Gate vii additionally asserts absence.
+//
+// The FULL harness controls (FR-032) — all FIXTURE OPERATIONS only:
+//   1. SCENARIO SELECTOR over the vendored deterministic seeds (the fixture-replay
+//      seam, a `sessionScenarioProvider` override per selection).
+//   2. EVENT STEP / SCRUB BY SEQUENCE — step the next ordered `InboundFrame`,
+//      step all, reset, or SCRUB to an arbitrary sequence via the slider.
+//   3. LATENCY + FAILURE INJECTION — a HARNESS-SIDE transport decoration (injected
+//      virtual-clock delta + a frame-stream transform; [InjectingScenario]), never
+//      a reducer/adapter-lib change (determinism law binds the pure packages).
+//   4. VIEWPORT SWITCH — render the production shell at a selectable viewport size.
+//   5. PSEUDO-LOCALE + REDUCED-MOTION toggles — drive the SAME production flags the
+//      shell reads (a `PseudoLocaleScope` + `MediaQuery.disableAnimations`), FR-032:
+//      one source, exercised on the production surface, never a second one.
+//   6. EMITTED-EVENT INSPECTOR — the ordered AVC-04 effect log + `state_revision` +
+//      `last_event_sequence` (descriptors only; never executed here).
+//
+// The seeds are the VENDORED deterministic fixtures (read-only assets); the harness
+// loads them from disk through the SAME pure surfaces the gates use (the fixture
+// loader → `m0FramesFromSeed`), never ad-hoc YAML traversal.
+library;
+
+import 'dart:async';
+import 'dart:io' show Directory, File;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:yaml/yaml.dart' show loadYaml;
+
+import 'package:avc_contracts/fixtures/fixtures.dart';
+import 'package:avc_session/avc_session.dart';
+
+import 'adaptive_avatar_shell.dart';
+import 'harness/harness_guard.dart';
+import 'harness/injecting_scenario.dart';
+import 'localization/pseudo_locale.dart';
+import 'session_notifier.dart';
+
+/// An optional starting scenario id (`--dart-define=XF_LAB_SCENARIO=...`).
+const String _kInitialScenario =
+    String.fromEnvironment('XF_LAB_SCENARIO', defaultValue: 'offline-acceptance');
+
+void main() {
+  assert(
+    kHarnessCompiledIn,
+    'main_lab is the XF_LAB dev harness; build it with --dart-define=XF_LAB=true '
+    '(production uses main.dart and never compiles this surface).',
+  );
+  runApp(const ProviderScope(child: _LabApp()));
+}
+
+/// One selectable harness scenario: a named vendored deterministic seed reduced
+/// to its ordered [InboundFrame]s (via `m0FramesFromSeed`).
+class LabScenario {
+  const LabScenario({required this.id, required this.frames});
+
+  final String id;
+  final List<InboundFrame> frames;
+}
+
+/// Load every vendored deterministic seed as a [LabScenario], resolving the seeds
+/// directory across the desktop run working directories, mirroring the gate (iii)
+/// runner's candidates.
+Future<List<LabScenario>> loadDeterministicScenarios() async {
+  const List<String> candidates = <String>[
+    'packages/avc_contracts/assets/contract-v1.8/examples/avatar-first-ui/fixtures/deterministic',
+    '../avc_contracts/assets/contract-v1.8/examples/avatar-first-ui/fixtures/deterministic',
+    '../../packages/avc_contracts/assets/contract-v1.8/examples/avatar-first-ui/fixtures/deterministic',
+  ];
+  Directory? dir;
+  for (final String candidate in candidates) {
+    if (Directory(candidate).existsSync()) {
+      dir = Directory(candidate);
+      break;
+    }
+  }
+  if (dir == null) {
+    return const <LabScenario>[];
+  }
+
+  final List<File> files = dir
+      .listSync()
+      .whereType<File>()
+      .where((File f) => f.path.endsWith('.yaml'))
+      .toList()
+    ..sort((File a, File b) => a.path.compareTo(b.path));
+
+  const FixtureLoader loader = FixtureLoader();
+  final List<LabScenario> scenarios = <LabScenario>[];
+  for (final File file in files) {
+    final Object? doc = loadYaml(file.readAsStringSync());
+    final FixtureRecord record = loader.loadUiExampleFixture(doc);
+    final FixturePayload payload = record.payload;
+    if (payload is! SeedPayload) {
+      continue; // not a deterministic seed
+    }
+    scenarios.add(
+      LabScenario(id: record.id, frames: m0FramesFromSeed(payload)),
+    );
+  }
+  return scenarios;
+}
+
+class _LabApp extends StatelessWidget {
+  const _LabApp();
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Avatar Client Lab — XF_LAB harness',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(brightness: Brightness.dark, useMaterial3: true),
+      // Every harness surface mounts behind the boundary — a harness widget in a
+      // non-lab build trips an assertion (FR-031).
+      home: HarnessBoundary(
+        child: FutureBuilder<List<LabScenario>>(
+          future: loadDeterministicScenarios(),
+          builder:
+              (BuildContext context, AsyncSnapshot<List<LabScenario>> snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return const Scaffold(
+                body: Center(child: CircularProgressIndicator()),
+              );
+            }
+            final List<LabScenario> scenarios =
+                snap.data ?? const <LabScenario>[];
+            if (scenarios.isEmpty) {
+              return const Scaffold(
+                body: Center(
+                    child: Text('No vendored deterministic seeds found.')),
+              );
+            }
+            return _LabHome(scenarios: scenarios);
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// A selectable harness viewport (the viewport-switch control).
+class _LabViewport {
+  const _LabViewport(this.label, this.size);
+  final String label;
+  final Size? size; // null = fill (responsive to the window)
+
+  static const List<_LabViewport> all = <_LabViewport>[
+    _LabViewport('Fill', null),
+    _LabViewport('Compact 390×844', Size(390, 844)),
+    _LabViewport('Tablet 768×1024', Size(768, 1024)),
+    _LabViewport('Kiosk 1440×900', Size(1440, 900)),
+  ];
+}
+
+/// Holds the current scenario selection + the harness injection/toggle state; a
+/// keyed [ProviderScope] re-initializes the thin Notifier with the DECORATED
+/// seed frames (the fixture-replay + failure-injection seam).
+class _LabHome extends StatefulWidget {
+  const _LabHome({required this.scenarios});
+
+  final List<LabScenario> scenarios;
+
+  @override
+  State<_LabHome> createState() => _LabHomeState();
+}
+
+class _LabHomeState extends State<_LabHome> {
+  late int _selected = _initialIndex();
+  Duration _latency = Duration.zero;
+  HarnessFailureMode _failureMode = HarnessFailureMode.none;
+  _LabViewport _viewport = _LabViewport.all.first;
+  bool _pseudoLocale = false;
+  bool _reducedMotion = false;
+
+  int _initialIndex() {
+    final int i = widget.scenarios
+        .indexWhere((LabScenario s) => s.id.contains(_kInitialScenario));
+    return i >= 0 ? i : 0;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final LabScenario scenario = widget.scenarios[_selected];
+    final InjectingScenario injection = InjectingScenario(
+      base: scenario.frames,
+      latency: _latency,
+      failureMode: _failureMode,
+    );
+    return ProviderScope(
+      // Re-key on the frame-affecting inputs so the Notifier re-arms from the
+      // decorated stream (scenario selection + failure-injection transform).
+      key: ValueKey<String>('scenario-${scenario.id}-${_failureMode.name}'),
+      overrides: <Override>[
+        // THE fixture-replay + failure-injection seam.
+        sessionScenarioProvider.overrideWithValue(injection.frames),
+      ],
+      child: _LabBody(
+        scenarios: widget.scenarios,
+        selected: _selected,
+        latency: _latency,
+        failureMode: _failureMode,
+        viewport: _viewport,
+        pseudoLocale: _pseudoLocale,
+        reducedMotion: _reducedMotion,
+        onSelect: (int i) => setState(() => _selected = i),
+        onLatency: (Duration d) => setState(() => _latency = d),
+        onFailureMode: (HarnessFailureMode m) =>
+            setState(() => _failureMode = m),
+        onViewport: (_LabViewport v) => setState(() => _viewport = v),
+        onPseudoLocale: (bool v) => setState(() => _pseudoLocale = v),
+        onReducedMotion: (bool v) => setState(() => _reducedMotion = v),
+      ),
+    );
+  }
+}
+
+class _LabBody extends ConsumerStatefulWidget {
+  const _LabBody({
+    required this.scenarios,
+    required this.selected,
+    required this.latency,
+    required this.failureMode,
+    required this.viewport,
+    required this.pseudoLocale,
+    required this.reducedMotion,
+    required this.onSelect,
+    required this.onLatency,
+    required this.onFailureMode,
+    required this.onViewport,
+    required this.onPseudoLocale,
+    required this.onReducedMotion,
+  });
+
+  final List<LabScenario> scenarios;
+  final int selected;
+  final Duration latency;
+  final HarnessFailureMode failureMode;
+  final _LabViewport viewport;
+  final bool pseudoLocale;
+  final bool reducedMotion;
+  final ValueChanged<int> onSelect;
+  final ValueChanged<Duration> onLatency;
+  final ValueChanged<HarnessFailureMode> onFailureMode;
+  final ValueChanged<_LabViewport> onViewport;
+  final ValueChanged<bool> onPseudoLocale;
+  final ValueChanged<bool> onReducedMotion;
+
+  @override
+  ConsumerState<_LabBody> createState() => _LabBodyState();
+}
+
+class _LabBodyState extends ConsumerState<_LabBody> {
+  /// The running emitted-event log — appended each step (the inspector's source).
+  final List<String> _emittedLog = <String>[];
+
+  /// True while a latency-paced "play" loop is advancing frames.
+  bool _playing = false;
+
+  void _resetLog() => setState(_emittedLog.clear);
+
+  /// Scrub to [sequence]: reset then fold that many frames (event step/scrub).
+  void _scrubTo(int sequence) {
+    final SessionNotifier notifier = ref.read(sessionRunProvider.notifier);
+    notifier.reset();
+    _resetLog();
+    for (int i = 0; i < sequence; i++) {
+      notifier.stepNext();
+    }
+  }
+
+  /// Fold the remaining frames one-by-one, waiting the injected latency between
+  /// each (the virtual-clock delta — harness-side only).
+  Future<void> _play() async {
+    if (_playing) {
+      return;
+    }
+    setState(() => _playing = true);
+    try {
+      while (mounted && ref.read(sessionRunProvider).hasNext) {
+        if (widget.latency > Duration.zero) {
+          await Future<void>.delayed(widget.latency);
+        }
+        if (!mounted) {
+          return;
+        }
+        ref.read(sessionRunProvider.notifier).stepNext();
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _playing = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Append each step's emitted effects to the running inspector log.
+    ref.listen<SessionRun>(sessionRunProvider,
+        (SessionRun? prev, SessionRun next) {
+      if (next.lastEffects.isEmpty) {
+        return;
+      }
+      setState(() {
+        for (final Effect e in next.lastEffects) {
+          _emittedLog.add('#${next.cursor}  ${e.runtimeType}: $e');
+        }
+      });
+    });
+
+    final SessionRun run = ref.watch(sessionRunProvider);
+    final AvatarPresentationState avatarState =
+        ref.watch(avatarPresentationProvider);
+
+    // The live rendered PRODUCTION surface, driven by the harness toggles through
+    // the SAME production flags the shell reads (FR-032): pseudo-locale via a
+    // PseudoLocaleScope, reduced motion via MediaQuery.disableAnimations.
+    Widget surface = PseudoLocaleScope(
+      enabled: widget.pseudoLocale,
+      child: Builder(
+        builder: (BuildContext context) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(disableAnimations: widget.reducedMotion),
+          child: AdaptiveAvatarShell(viewState: run.viewState),
+        ),
+      ),
+    );
+    final Size? vp = widget.viewport.size;
+    if (vp != null) {
+      surface = Center(
+        child: SizedBox(
+          width: vp.width,
+          height: vp.height,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border.all(color: const Color(0xFF2C3547)),
+            ),
+            child: surface,
+          ),
+        ),
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Avatar Client Lab — XF_LAB harness')),
+      body: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          // The live rendered surface (the production shell).
+          Expanded(flex: 3, child: surface),
+          const VerticalDivider(width: 1),
+          // The harness control panel.
+          Expanded(
+            flex: 2,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  _section('Scenario (vendored deterministic seeds)'),
+                  DropdownButton<int>(
+                    value: widget.selected,
+                    isExpanded: true,
+                    items: <DropdownMenuItem<int>>[
+                      for (int i = 0; i < widget.scenarios.length; i++)
+                        DropdownMenuItem<int>(
+                          value: i,
+                          child: Text(widget.scenarios[i].id),
+                        ),
+                    ],
+                    onChanged: (int? i) {
+                      if (i != null) {
+                        _resetLog();
+                        widget.onSelect(i);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 16),
+
+                  // (2) EVENT STEP / SCRUB BY SEQUENCE.
+                  _section('Step ${run.cursor} / ${run.total}'),
+                  Wrap(
+                    spacing: 8,
+                    children: <Widget>[
+                      FilledButton(
+                        onPressed: run.hasNext && !_playing
+                            ? () => ref
+                                .read(sessionRunProvider.notifier)
+                                .stepNext()
+                            : null,
+                        child: const Text('Step'),
+                      ),
+                      OutlinedButton(
+                        onPressed: run.hasNext && !_playing ? _play : null,
+                        child: Text(_playing ? 'Playing…' : 'Play'),
+                      ),
+                      OutlinedButton(
+                        onPressed: run.hasNext && !_playing
+                            ? () => ref
+                                .read(sessionRunProvider.notifier)
+                                .stepAll()
+                            : null,
+                        child: const Text('Step all'),
+                      ),
+                      OutlinedButton(
+                        onPressed: _playing
+                            ? null
+                            : () {
+                                ref
+                                    .read(sessionRunProvider.notifier)
+                                    .reset();
+                                _resetLog();
+                              },
+                        child: const Text('Reset'),
+                      ),
+                    ],
+                  ),
+                  if (run.total > 0)
+                    Slider(
+                      value: run.cursor.toDouble(),
+                      max: run.total.toDouble(),
+                      divisions: run.total,
+                      label: 'seq ${run.cursor}',
+                      onChanged: _playing
+                          ? null
+                          : (double v) => _scrubTo(v.round()),
+                    ),
+                  Text('avatar: ${avatarState.name}'),
+                  const SizedBox(height: 16),
+
+                  // (3) LATENCY + FAILURE INJECTION (harness-side decoration).
+                  _section('Injection (harness-side transport decoration)'),
+                  Text('Latency: ${widget.latency.inMilliseconds} ms'),
+                  Slider(
+                    value: widget.latency.inMilliseconds.toDouble(),
+                    max: 2000,
+                    divisions: 20,
+                    label: '${widget.latency.inMilliseconds} ms',
+                    onChanged: (double v) =>
+                        widget.onLatency(Duration(milliseconds: v.round())),
+                  ),
+                  DropdownButton<HarnessFailureMode>(
+                    value: widget.failureMode,
+                    isExpanded: true,
+                    items: const <DropdownMenuItem<HarnessFailureMode>>[
+                      DropdownMenuItem<HarnessFailureMode>(
+                        value: HarnessFailureMode.none,
+                        child: Text('Failure: none'),
+                      ),
+                      DropdownMenuItem<HarnessFailureMode>(
+                        value: HarnessFailureMode.dropFirst,
+                        child: Text('Failure: drop first frame (gap)'),
+                      ),
+                      DropdownMenuItem<HarnessFailureMode>(
+                        value: HarnessFailureMode.stallAfterFirst,
+                        child: Text('Failure: stall after first frame'),
+                      ),
+                    ],
+                    onChanged: (HarnessFailureMode? m) {
+                      if (m != null) {
+                        _resetLog();
+                        widget.onFailureMode(m);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 16),
+
+                  // (4) VIEWPORT SWITCH.
+                  _section('Viewport'),
+                  DropdownButton<_LabViewport>(
+                    value: widget.viewport,
+                    isExpanded: true,
+                    items: <DropdownMenuItem<_LabViewport>>[
+                      for (final _LabViewport v in _LabViewport.all)
+                        DropdownMenuItem<_LabViewport>(
+                          value: v,
+                          child: Text(v.label),
+                        ),
+                    ],
+                    onChanged: (_LabViewport? v) {
+                      if (v != null) {
+                        widget.onViewport(v);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 16),
+
+                  // (5) PSEUDO-LOCALE + REDUCED-MOTION (drive the production flags).
+                  _section('Locale / motion (production flags)'),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Pseudo-locale'),
+                    value: widget.pseudoLocale,
+                    onChanged: widget.onPseudoLocale,
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Reduced motion'),
+                    value: widget.reducedMotion,
+                    onChanged: widget.onReducedMotion,
+                  ),
+                  const SizedBox(height: 16),
+
+                  // (6) EMITTED-EVENT INSPECTOR (ordered log + revision + cursor).
+                  _section('Emitted effects (descriptors)'),
+                  Text(
+                    'state_revision ${run.session.stateRevision}  ·  '
+                    'last_event_sequence ${run.session.lastEventSequence}',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    width: double.infinity,
+                    height: 220,
+                    padding: const EdgeInsets.all(8),
+                    color: const Color(0xFF10131A),
+                    child: _emittedLog.isEmpty
+                        ? const Text('(none emitted yet)')
+                        : ListView(
+                            children: <Widget>[
+                              for (final String line in _emittedLog)
+                                Text(line,
+                                    style: const TextStyle(fontSize: 12)),
+                            ],
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _section(String title) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Text(title,
+            style: const TextStyle(fontWeight: FontWeight.bold)),
+      );
+}
