@@ -29,13 +29,18 @@ All steps offline — zero network calls.
 
 ### Step 0 — Verify the pin first (gate ii)
 `dart run packages/avc_contracts/tool/verify_pin.dart` → exit 0:
-> `verify_pin: OK — gate (ii) content-addressed pin verified offline (48 vendored
-> files recomputed; exact commit + per-file SHA-256; v1.8 set enumerated; P10
-> count checked).`
+> `verify_pin: OK — gate (ii) content-addressed pin verified offline (69 vendored
+> files recomputed; exact commit + per-file SHA-256; v1.8 set enumerated).`
 
 Content-addressed (exact commit + per-file SHA-256 for both bundles), v1.8 set
-enumerated, P10 exactly-22 count checked. Fully offline (no manifest / upstream /
-network read at CI — the manifest cross-check is a sync-time obligation).
+enumerated. Fully offline (no manifest / upstream / network read at CI — the
+manifest cross-check is a sync-time obligation). The interim rule-5b P10
+exactly-22 count check this banner used to report was **RETIRED at
+contract-v1.12** (see `contract-pin.md` rule 5): the machine-readable
+capability-scenario register (9 requirements / 22 scenarios) has landed upstream
+and is now pinned as a standalone content-addressed input, with gate (ix)(b)
+per-scenario-resolving the 9/22 directly — so `verify_pin` no longer emits a P10
+count clause.
 
 ### Step 1 — Gate (i) conformance, both lanes
 - **Lane 1** (AVC draft-2020-12): `dart test test/schema_conformance_spike_test.dart`
@@ -65,12 +70,13 @@ Frame-exact on this Linux bench. On Windows/web this suite is skipped
 --dart-define=XF_LAB=true` requires a **windowed device/desktop target**, which is
 not available on this headless bench. Closest real substitute: the F1–F4 widget +
 accessibility suites that assert the same behavior in-process via `flutter test`.
-Executed `flutter test -x golden` (in `packages/app`) → **75 tests passed, 2
-skipped**, exit 0. The 2 skipped are the P8-blocked lease/epoch-takeover
-assertions in `p8_takeover_recovery_replay_test.dart`, marked
-`skip: BLOCKED-on-P8` and un-run until the P8 fixture lands upstream (never
-self-served); the golden tests are *deselected* by `-x golden`, not counted as
-skipped. Covered:
+Executed `flutter test -x golden` (in `packages/app`) → **77 tests passed, 0
+skipped**, exit 0. The lease/epoch-takeover assertions in
+`p8_takeover_recovery_replay_test.dart` are **un-skipped since contract-v1.12**
+(the P8 lease/epoch-takeover + snapshot-barrier fixtures have landed upstream and
+are vendored), so they now run green rather than carrying the former
+`skip: BLOCKED-on-P8` marker; the golden tests are *deselected* by `-x golden`,
+not counted as skipped. Covered:
 - **F1**: `adaptive_shell_test.dart`, `authority_status_strip_test.dart`,
   `presentation_modes_test.dart`, `shell_reflow_test.dart`.
 - **F2**: `control_loss_pause_test.dart`, `consent_withdraw_mid_speech_test.dart`
