@@ -155,6 +155,47 @@ void main() {
   );
 
   testWidgets(
+    'PR #18 F4 — dismissing the effect-bound confirmation returns focus to the '
+    'mounted invoking region (the action-bar surface)',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 2400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final SemanticsHandle handle = tester.ensureSemantics();
+
+      final NormalizedViewState vs = _foldViaM0Seam(
+          tester, _loadSeed(dir, 'intake-supersede-correction.yaml'));
+      expect(vs.pendingConfirmation, isNotNull,
+          reason: 'supersede fold MUST carry the pending v2 confirmation');
+
+      await tester.pumpWidget(_pumpableShell(vs));
+      await tester.pumpAndSettle();
+
+      // The modal is mounted (its cancel control is present).
+      final Finder cancel =
+          find.byKey(const ValueKey<String>('confirmation:cancel'));
+      expect(cancel, findsOneWidget);
+
+      // Dismiss to CANCEL — the modal a11y contract RETURNS focus to the invoking
+      // control/region on close.
+      await tester.ensureVisible(cancel);
+      await tester.pumpAndSettle();
+      await tester.tap(cancel);
+      await tester.pumpAndSettle();
+
+      // Focus must land on the MOUNTED invoking region (the action-bar surface the
+      // return-focus node is attached to). RED today: the node is constructed but
+      // never attached to any Focus widget, so `requestFocus()` is a no-op and the
+      // primary focus never becomes the return-focus node.
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'confirmation_return_focus',
+        reason: 'dismissal must return primary focus to the mounted invoking region',
+      );
+      handle.dispose();
+    },
+  );
+
+  testWidgets(
     'intake-idempotency-conflict renders the command_results no-double-apply '
     'ledger with its three entries (spec R5)',
     (WidgetTester tester) async {

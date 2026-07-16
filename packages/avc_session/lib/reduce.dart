@@ -65,21 +65,28 @@ const Set<String> _recognizedAuthoritativeEvents = <String>{
   'lifecycle_transition',
 };
 
-/// Whether an authoritative event [f] is recognized (and so NOT fail-closed) in
-/// the current state [s]. Beyond the static [_recognizedAuthoritativeEvents]
-/// vocabulary, two intake terminals are recognized ONLY when they carry the
-/// bound authority to project safely — otherwise they stay fail-closed:
+/// Whether an authoritative event [f] is SYNTACTICALLY recognized (and so NOT
+/// fail-closed) — a decision on STATIC FRAME DATA ONLY, evaluated BEFORE the
+/// ordering / buffering path so an out-of-order-but-recognizable event buffers
+/// behind its sequence gap instead of fail-closing. Beyond the static
+/// [_recognizedAuthoritativeEvents] vocabulary, two intake terminals are
+/// recognized ONLY when the frame carries the bound authority to project safely —
+/// otherwise they stay fail-closed:
 ///   * `workflow_result` is recognized only when BOUND to a CONFIRMED effect (a
 ///     confirmed `canonical.confirmation` on the frame); an unbound
 ///     `workflow_result` (e.g. a handoff escalation with no confirmation) has no
 ///     safe completed effect to project and fails closed (unchanged behaviour);
 ///   * `command_rejected` is recognized only WITHIN an intake command/confirmation
-///     flow — a correlated `command_id` (the idempotency ledger) OR an active
-///     pending confirmation (a superseded decision); an out-of-flow rejection
-///     (e.g. an epoch-fence denial that carries neither) fails closed (unchanged).
+///     flow, evidenced ON THE FRAME — a correlated `command_id` (the idempotency
+///     ledger) OR an attached `confirmation` block (the supersede flow's terminal
+///     marker). The STATE-dependent pending-confirmation check is enforced LATER,
+///     when the event is APPLIED in order (see `_applyEventEffects`), so a rejection
+///     that arrives AHEAD of the transition that sets the pending confirmation
+///     buffers instead of fail-closing before it. An out-of-flow rejection (e.g. an
+///     epoch-fence denial carrying neither marker) fails closed (unchanged).
 /// This keeps the released non-intake seeds that use these event names
 /// (`avatar-handoff-escalation`, `lease-epoch-takeover`) byte-identical.
-bool _isRecognizedAuthoritative(SessionState s, Avc04EventFrame f) {
+bool _isRecognizedAuthoritative(Avc04EventFrame f) {
   if (_recognizedAuthoritativeEvents.contains(f.eventType)) {
     return true;
   }
@@ -88,7 +95,7 @@ bool _isRecognizedAuthoritative(SessionState s, Avc04EventFrame f) {
       final Map<String, Object?>? c = f.confirmation;
       return c != null && c['decision'] == 'confirmed';
     case 'command_rejected':
-      return f.commandId != null || s.viewState.pendingConfirmation != null;
+      return f.commandId != null || f.confirmation != null;
     default:
       return false;
   }
@@ -158,7 +165,7 @@ const Set<String> _forbiddenPayloadKeys = <String>{
   // Fail-closed content checks (independent of sequence). An observation-class
   // event carries no authority, so the enum/producer guards apply only to
   // authoritative events; a forbidden payload key fails closed on any event.
-  if (authoritative && !_isRecognizedAuthoritative(s, f)) {
+  if (authoritative && !_isRecognizedAuthoritative(f)) {
     return (_failClosed(s), const <Effect>[]); // unknown enum / unbound terminal
   }
   if (authoritative &&
@@ -297,10 +304,21 @@ const Set<String> _forbiddenPayloadKeys = <String>{
           );
         }
       case 'command_rejected':
+        // STATE-dependent recognition, enforced only now that the event is APPLIED
+        // IN ORDER (syntactic recognition already let a recognizable frame buffer):
+        // an intake rejection is bound to an in-flight command/confirmation flow —
+        // a correlated `command_id` OR an ACTIVE pending confirmation. Applied out
+        // of that flow (neither) it is an out-of-flow rejection → fail closed (the
+        // recovery cursor is NOT advanced), exactly as before this check moved out
+        // of the pre-buffer gate. In an out-of-order replay the transition that
+        // sets the pending confirmation has, by construction, been drained first,
+        // so this check sees the same state the in-order fold does.
+        if (f.commandId == null && ns.viewState.pendingConfirmation == null) {
+          return (_failClosed(s), const <Effect>[]);
+        }
         // An intake rejection is an authored fence, NOT a control failure — it
         // folds into the ledger (idempotency) and returns to the resting
-        // baseline (never `blocked`). Recognition already bounded this to an
-        // in-flow rejection.
+        // baseline (never `blocked`).
         ns = _foldIntakeCommand(ns, f, rejected: true);
         ns = ns.copyWith(
           viewState: ns.viewState.copyWith(mediaState: _restingMediaState(ns)),

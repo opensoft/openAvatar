@@ -48,6 +48,16 @@ import 'session_notifier.dart';
 const String _kInitialScenario =
     String.fromEnvironment('XF_LAB_SCENARIO', defaultValue: 'offline-acceptance');
 
+/// Whether an EXPLICIT `--dart-define=XF_LAB_SCENARIO` override was supplied. When
+/// false the harness defaults to the curated intake track (never a hidden Advanced
+/// seed); when true the named seed is honored (and, if non-intake, surfaced by
+/// auto-enabling the Advanced selector).
+const bool _kHasScenarioOverride = bool.hasEnvironment('XF_LAB_SCENARIO');
+
+/// The explicit starting-scenario override, or null when none was supplied.
+const String? _kScenarioOverride =
+    _kHasScenarioOverride ? _kInitialScenario : null;
+
 /// The curated "Patient intake" demo track: the five `intake-*` seeds in a FIXED
 /// presentation order (matched by an id SUBSTRING so the disk enumeration order
 /// is irrelevant), each with a short presenter label. The remaining vendored
@@ -132,8 +142,11 @@ Future<List<LabScenario>> loadDeterministicScenarios() async {
 /// production `main.dart` or the harness `main()`; harness behaviour is
 /// unchanged.
 @visibleForTesting
-Widget buildLabHomeForTest(List<LabScenario> scenarios) =>
-    _LabHome(scenarios: scenarios);
+Widget buildLabHomeForTest(
+  List<LabScenario> scenarios, {
+  String? scenarioOverride,
+}) =>
+    _LabHome(scenarios: scenarios, scenarioOverride: scenarioOverride);
 
 class _LabApp extends StatelessWidget {
   const _LabApp();
@@ -164,7 +177,10 @@ class _LabApp extends StatelessWidget {
                     child: Text('No vendored deterministic seeds found.')),
               );
             }
-            return _LabHome(scenarios: scenarios);
+            return _LabHome(
+              scenarios: scenarios,
+              scenarioOverride: _kScenarioOverride,
+            );
           },
         ),
       ),
@@ -190,9 +206,13 @@ class _LabViewport {
 /// keyed [ProviderScope] re-initializes the thin Notifier with the DECORATED
 /// seed frames (the fixture-replay + failure-injection seam).
 class _LabHome extends StatefulWidget {
-  const _LabHome({required this.scenarios});
+  const _LabHome({required this.scenarios, this.scenarioOverride});
 
   final List<LabScenario> scenarios;
+
+  /// The explicit starting-scenario override (null = none → default to the
+  /// curated intake track). Test seam for the launch-selection behaviour.
+  final String? scenarioOverride;
 
   @override
   State<_LabHome> createState() => _LabHomeState();
@@ -207,9 +227,39 @@ class _LabHomeState extends State<_LabHome> {
   bool _reducedMotion = false;
 
   int _initialIndex() {
+    final String? override = widget.scenarioOverride;
+    if (override == null) {
+      // No explicit override → default to the FIRST resolved intake-track entry
+      // (a visible, selected intake seed with a functional presenter) rather than
+      // a hidden Advanced (non-intake) seed with no intake radio checked.
+      final int intakeFirst = _firstIntakeIndex();
+      if (intakeFirst >= 0) {
+        return intakeFirst;
+      }
+      return 0; // no intake seed present — fall back to the first scenario
+    }
+    // An explicit override → honor the named seed (a non-intake seed is surfaced
+    // by the auto-enabled Advanced toggle, see `_LabBodyState._advanced`).
     final int i = widget.scenarios
-        .indexWhere((LabScenario s) => s.id.contains(_kInitialScenario));
-    return i >= 0 ? i : 0;
+        .indexWhere((LabScenario s) => s.id.contains(override));
+    if (i >= 0) {
+      return i;
+    }
+    final int intakeFirst = _firstIntakeIndex();
+    return intakeFirst >= 0 ? intakeFirst : 0;
+  }
+
+  /// The index of the first resolved intake-track entry (in fixed demo order), or
+  /// -1 when none of the curated intake seeds is present.
+  int _firstIntakeIndex() {
+    for (final (String idPart, String _) in kIntakeDemoTrack) {
+      final int i = widget.scenarios
+          .indexWhere((LabScenario s) => s.id.contains(idPart));
+      if (i >= 0) {
+        return i;
+      }
+    }
+    return -1;
   }
 
   /// Memoized decorated frames + the key they were computed for. Under a failure
@@ -314,7 +364,10 @@ class _LabBodyState extends ConsumerState<_LabBody> {
 
   /// Whether the "Advanced (all seeds)" selector is revealed (purely a harness
   /// presentation toggle — it does not affect the fixture-replay scope key).
-  bool _advanced = false;
+  /// Auto-enabled at launch when the initial selection is a non-intake (Advanced)
+  /// seed — e.g. an explicit non-intake `XF_LAB_SCENARIO` override — so that
+  /// selection is VISIBLE rather than a hidden, silently-driven scenario (F3).
+  late bool _advanced = _advancedSeedIndices.contains(widget.selected);
 
   void _resetLog() => setState(_emittedLog.clear);
 

@@ -156,18 +156,26 @@ class SessionNotifier extends Notifier<SessionRun> {
 
 /// THE single thin Notifier binding (locked decision 2).
 ///
-/// Declares `dependencies: [sessionScenarioProvider]` so the Notifier
-/// RE-CREATES inside a nested `ProviderScope` that overrides the fixture-replay
-/// seam (the XF_LAB harness demo scope, `main_lab.dart:197-204`) and observes
-/// that override rather than rooting in the top-level scope and reading the
-/// DEFAULT empty scenario (the "Step 0 / 0" bug). Inert in production
-/// (`main.dart` mounts a root-only scope with no overrides, so scoping never
-/// triggers) — the seam invariant "provider overrides ARE the seam" is
+/// Declares `dependencies` on EVERY overridable seam `build()` watches — the
+/// fixture-replay scenario AND the injected clock / id / initial-state seams — so
+/// the Notifier RE-CREATES inside a nested `ProviderScope` that overrides ANY of
+/// them and observes that override, rather than rooting in the top-level scope and
+/// silently reading the DEFAULT/parent seam (the "Step 0 / 0" bug — and, for a
+/// scope overriding only the clock/id/initial-state, a notifier that reads the
+/// parent binding instead). An INCOMPLETE `dependencies` list leaves the notifier
+/// rooted whenever a scope overrides a watched-but-undeclared seam. Inert in
+/// production (`main.dart` mounts a root-only scope with no overrides, so scoping
+/// never triggers) — the seam invariant "provider overrides ARE the seam" is
 /// preserved at the declaration site.
 final NotifierProvider<SessionNotifier, SessionRun> sessionRunProvider =
     NotifierProvider<SessionNotifier, SessionRun>(
   SessionNotifier.new,
-  dependencies: <ProviderOrFamily>[sessionScenarioProvider],
+  dependencies: <ProviderOrFamily>[
+    sessionScenarioProvider,
+    clockProvider,
+    idSourceProvider,
+    sessionInitialStateProvider,
+  ],
 );
 
 /// The DERIVED avatar presentation state — the pure selector over the folded

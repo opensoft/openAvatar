@@ -135,9 +135,20 @@ List<InboundFrame> m0FramesFromSeed(SeedPayload seed) {
         commandResultIndex += 1;
       }
 
-      // The terminal frame carries the seed's `canonical.confirmation`.
-      final bool isTerminal =
-          eventType == 'workflow_result' || eventType == 'lifecycle_transition';
+      // The terminal frame carries the seed's `canonical.confirmation`. A
+      // `command_rejected` ALSO carries it (when the seed declares one) as the
+      // SYNTACTIC marker that lets an out-of-order rejection buffer behind the
+      // sequence gap — the reducer recognizes it on STATIC frame data
+      // (`_isRecognizedAuthoritative`: a correlated `command_id` OR an attached
+      // confirmation) before the ordering path, then enforces the state-dependent
+      // pending-confirmation check only when it is applied IN ORDER. Non-intake
+      // seeds declare no `canonical.confirmation`, so their `command_rejected`
+      // carries none and stays fail-closed (byte-identical) — the confirmation is
+      // inert in the `command_rejected` apply path, so the in-order fold is
+      // unchanged.
+      final bool carriesConfirmation = eventType == 'workflow_result' ||
+          eventType == 'lifecycle_transition' ||
+          eventType == 'command_rejected';
 
       frames.add(
         Avc04EventFrame(
@@ -153,7 +164,7 @@ List<InboundFrame> m0FramesFromSeed(SeedPayload seed) {
           commandValue: commandValue,
           reason: _optString(event['reason']),
           sessionOutcomeSignal: _optString(event['session_outcome']),
-          confirmation: isTerminal ? confirmation : null,
+          confirmation: carriesConfirmation ? confirmation : null,
         ),
       );
     }

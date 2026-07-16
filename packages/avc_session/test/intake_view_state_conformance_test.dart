@@ -70,6 +70,17 @@ Future<NormalizedViewState> _fold(SeedPayload seed) async {
   return state.viewState;
 }
 
+/// Fold an ORDERED-BY-DELIVERY [frames] list through the pure reducer, in exactly
+/// the delivery order given (used to prove out-of-order buffering convergence).
+SessionState _foldToState(List<InboundFrame> frames) {
+  SessionState s = m0InitialSessionState();
+  for (final InboundFrame f in frames) {
+    final (SessionState next, List<Effect> _) = reduce(s, f);
+    s = next;
+  }
+  return s;
+}
+
 Object? _foldedAxis(NormalizedViewState vs, String axis) {
   switch (axis) {
     case 'presentation_mode':
@@ -154,6 +165,58 @@ void main() {
     }
   });
 
+  group('PR #18 F2 — an out-of-order command_rejected buffers and converges', () {
+    test('the supersede command_rejected delivered BEFORE its lifecycle_transition '
+        'buffers, then converges to the in-order final view-state', () {
+      final FixtureRecord record = _load(dir, 'intake-supersede-correction.yaml');
+      final List<InboundFrame> ordered =
+          m0FramesFromSeed(record.payload as SeedPayload);
+
+      // In-order fold (the reference).
+      final SessionState inOrder = _foldToState(ordered);
+      expect(inOrder.viewState.failClosed, isFalse);
+      expect(inOrder.viewState.pendingConfirmation, isNotNull);
+      expect(inOrder.viewState.mediaState, 'capture_authorized');
+
+      // Locate the lifecycle_transition (seq 5) and the command_rejected (seq 6),
+      // which are adjacent, and DELIVER command_rejected AHEAD of the
+      // lifecycle_transition (each keeps its own sequence number — only the arrival
+      // order changes).
+      final int liIdx = ordered.indexWhere((InboundFrame f) =>
+          f is Avc04EventFrame && f.eventType == 'lifecycle_transition');
+      final int crIdx = ordered.indexWhere((InboundFrame f) =>
+          f is Avc04EventFrame && f.eventType == 'command_rejected');
+      expect(liIdx >= 0 && crIdx == liIdx + 1, isTrue,
+          reason: 'command_rejected must immediately follow lifecycle_transition');
+
+      final List<InboundFrame> reordered = List<InboundFrame>.of(ordered);
+      final InboundFrame cr = reordered.removeAt(crIdx);
+      reordered.insert(liIdx, cr); // command_rejected now arrives first
+
+      // Intermediate proof: after delivering every frame UP TO AND INCLUDING the
+      // early command_rejected, it must be BUFFERED behind the sequence gap (never
+      // fail-closed) — the cursor holds at the last in-order event and the
+      // view-state is not fail-closed.
+      SessionState mid = m0InitialSessionState();
+      for (int i = 0; i <= liIdx; i++) {
+        final (SessionState next, List<Effect> _) = reduce(mid, reordered[i]);
+        mid = next;
+      }
+      expect(mid.viewState.failClosed, isFalse,
+          reason: 'an out-of-order command_rejected must BUFFER, never fail-closed');
+      expect(mid.lastEventSequence, 4,
+          reason: 'the cursor holds at the last in-order event behind the gap');
+      expect(mid.pendingEvents.any((Avc04EventFrame e) => e.sequence == 6), isTrue,
+          reason: 'the early command_rejected sits in the pending buffer');
+
+      // The full out-of-order fold converges to the SAME final view-state.
+      final SessionState outOfOrder = _foldToState(reordered);
+      expect(_canon(outOfOrder.viewState.toCanonicalMap()),
+          _canon(inOrder.viewState.toCanonicalMap()),
+          reason: 'the out-of-order fold must converge to the in-order view-state');
+    });
+  });
+
   group('released non-intake seeds keep their canonical bytes', () {
     final List<File> nonIntake = Directory(dir)
         .listSync()
@@ -182,6 +245,24 @@ void main() {
             reason: '$name must not carry command_results');
       });
     }
+
+    test('lease-epoch-takeover command_rejected STAYS fail-closed (no command_id, '
+        'no pending confirmation, ever)', () {
+      final FixtureRecord record = _load(dir, 'lease-epoch-takeover.yaml');
+      final SessionState s = _foldToState(m0FramesFromSeed(record.payload as SeedPayload));
+      expect(s.viewState.failClosed, isTrue,
+          reason: 'the out-of-flow epoch-fence rejection must fail closed');
+      expect(s.viewState.mediaState, 'blocked');
+    });
+
+    test('avatar-handoff-escalation workflow_result STAYS fail-closed (no confirmed '
+        'confirmation on the frame)', () {
+      final FixtureRecord record = _load(dir, 'avatar-handoff-escalation.yaml');
+      final SessionState s = _foldToState(m0FramesFromSeed(record.payload as SeedPayload));
+      expect(s.viewState.failClosed, isTrue,
+          reason: 'an unbound workflow_result must fail closed');
+      expect(s.viewState.mediaState, 'blocked');
+    });
 
     test('the default view-state projection is byte-identical to the pre-change '
         'thirteen-axis map (the additive axes never appear at default)', () {

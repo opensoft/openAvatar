@@ -171,4 +171,53 @@ void main() {
     );
     expect(child.read(sessionRunProvider).cursor, frames.length);
   });
+
+  // PR #18 F1 — the INCOMPLETE-DEPENDENCIES locking test. `sessionRunProvider`
+  // declared `dependencies: [sessionScenarioProvider]` only, but `build()` also
+  // watches `clockProvider`, `idSourceProvider`, and `sessionInitialStateProvider`.
+  // A nested scope overriding one of those OTHER seams WITHOUT also overriding the
+  // scenario leaves the notifier rooted in the parent scope, silently reading the
+  // parent/default seam. This exercises a child scope overriding ONLY
+  // `sessionInitialStateProvider` (a DISTINCT initial state): the run must reflect
+  // the child-scoped initial state, not the parent default. RED until every watched
+  // overridable seam is declared in `dependencies`.
+  test('a nested override of ONLY sessionInitialStateProvider re-scopes the run '
+      'to that initial state', () {
+    // A distinct child initial state — a marker workflow projection the parent
+    // default (`m0InitialSessionState`, `workflow_projection: intake`) never has.
+    final SessionState childInitial = SessionState.initial().copyWith(
+      viewState: SessionState.initial()
+          .viewState
+          .copyWith(workflowProjection: 'child-scope-marker'),
+    );
+
+    // The root carries the scenario + injected seams and the DEFAULT initial state.
+    final ProviderContainer root = ProviderContainer(
+      overrides: <Override>[
+        sessionScenarioProvider.overrideWithValue(_offlineAcceptanceFrames()),
+        clockProvider.overrideWithValue(VirtualClock()),
+        idSourceProvider.overrideWithValue(DeterministicIdSource()),
+      ],
+    );
+    addTearDown(root.dispose);
+
+    // The nested demo scope overrides ONLY the initial-state seam (NOT the
+    // scenario) — exactly the pattern a harness scope overriding a single seam
+    // would use.
+    final ProviderContainer child = ProviderContainer(
+      parent: root,
+      overrides: <Override>[
+        sessionInitialStateProvider.overrideWithValue(childInitial),
+      ],
+    );
+    addTearDown(child.dispose);
+
+    // The run must re-create in the child and read the child-scoped initial state,
+    // not the parent's default `m0InitialSessionState`.
+    expect(
+      child.read(sessionRunProvider).session.viewState.workflowProjection,
+      'child-scope-marker',
+      reason: 'the notifier must observe the nested initial-state override',
+    );
+  });
 }

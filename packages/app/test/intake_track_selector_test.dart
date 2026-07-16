@@ -121,6 +121,87 @@ void main() {
     expect(find.text('det-media-state-listening').last, findsOneWidget);
   });
 
+  // PR #18 F3 — the HIDDEN-DEFAULT-SCENARIO locking test. With no explicit
+  // `XF_LAB_SCENARIO` override, launch must default to the FIRST resolved
+  // intake-track entry (a visible, selected intake seed with a functional
+  // presenter), NOT a hidden Advanced (non-intake) seed with no intake radio
+  // checked. RED today: `_initialIndex()` resolves the compile-time default
+  // `offline-acceptance`, which is absent from the intake track, so the selection
+  // falls through to index 0 (a non-intake seed) and no intake radio is checked.
+  testWidgets('default launch selects the FIRST intake-track entry with its radio '
+      'checked and the presenter functional', (WidgetTester tester) async {
+    await _pump(tester);
+
+    final int happyPathIndex =
+        _scenarios().indexWhere((LabScenario s) => s.id.contains('intake-happy-path'));
+    expect(happyPathIndex, isNonNegative);
+
+    // The intake RadioGroup's selection is the first intake-track entry.
+    final RadioGroup<int> group =
+        tester.widget<RadioGroup<int>>(find.byType(RadioGroup<int>));
+    expect(group.groupValue, happyPathIndex,
+        reason: 'default launch must select the first intake-track entry, not a '
+            'hidden Advanced seed');
+
+    // The Advanced toggle stays OFF (the default selection is a visible intake
+    // seed, so the non-intake dropdown is not revealed).
+    final SwitchListTile advanced = tester.widget<SwitchListTile>(
+        find.widgetWithText(SwitchListTile, 'Advanced (all seeds)'));
+    expect(advanced.value, isFalse,
+        reason: 'an intake default needs no Advanced reveal');
+
+    // The presenter is functional against the selected intake seed.
+    expect(find.text('Step 0 / 3'), findsOneWidget);
+    final Finder next = find.widgetWithText(FilledButton, 'Next');
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text('Step 1 / 3'), findsOneWidget,
+        reason: 'the default intake selection drives a functional presenter Next');
+  });
+
+  // PR #18 F3 — an EXPLICIT non-intake override is honored AND surfaced: the named
+  // seed is selected and the Advanced toggle auto-enables so the selection is
+  // visible (never a hidden, silently-driven scenario).
+  testWidgets('an explicit non-intake override selects that seed with Advanced '
+      'auto-enabled', (WidgetTester tester) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: buildLabHomeForTest(_scenarios(),
+              scenarioOverride: 'control-lost-failure'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final int overrideIndex = _scenarios()
+        .indexWhere((LabScenario s) => s.id.contains('control-lost-failure'));
+    expect(overrideIndex, isNonNegative);
+
+    // The named non-intake seed is the current selection.
+    final RadioGroup<int> group =
+        tester.widget<RadioGroup<int>>(find.byType(RadioGroup<int>));
+    expect(group.groupValue, overrideIndex,
+        reason: 'an explicit override must honor the named seed');
+
+    // The Advanced toggle is auto-enabled so the non-intake selection is visible.
+    final SwitchListTile advanced = tester.widget<SwitchListTile>(
+        find.widgetWithText(SwitchListTile, 'Advanced (all seeds)'));
+    expect(advanced.value, isTrue,
+        reason: 'a non-intake override must auto-reveal the Advanced selector');
+
+    // The advanced dropdown shows the overridden seed as its value.
+    final Finder advancedDropdown =
+        find.byKey(const ValueKey<String>('advanced-seed-dropdown'));
+    expect(advancedDropdown, findsOneWidget);
+    final DropdownButton<int> dd =
+        tester.widget<DropdownButton<int>>(advancedDropdown);
+    expect(dd.value, overrideIndex,
+        reason: 'the advanced dropdown must reflect the overridden non-intake seed');
+  });
+
   testWidgets('the presenter next/prev overlay steps the current fixture',
       (WidgetTester tester) async {
     await _pump(tester);

@@ -937,10 +937,20 @@ class _ActionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final Map<String, Object?>? slot = outcomeSlot;
     final Map<String, Object?>? pending = pendingConfirmation;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
+    // ATTACH the effect-bound confirmation's return-focus node to the action-bar
+    // surface that HOSTS the confirmation (F4). Without a mounting Focus widget the
+    // node is orphaned, so `EffectBoundConfirmation`'s cancel/Escape
+    // `returnFocusTo.requestFocus()` is a no-op and the modal a11y "return focus to
+    // the invoking control" contract silently breaks. `skipTraversal: true` keeps
+    // the region out of the deterministic Tab order (FR-028) while remaining a
+    // programmatic focus target for dismissal.
+    return Focus(
+      focusNode: confirmationReturnFocus,
+      skipTraversal: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
         Text(
           tr('Actions'),
           style: const TextStyle(fontSize: 13, color: Color(0xFF8FA0BC)),
@@ -1005,7 +1015,8 @@ class _ActionBar extends StatelessWidget {
               onAnnounce: (_) {},
             ),
           ),
-      ],
+        ],
+      ),
     );
   }
 }
