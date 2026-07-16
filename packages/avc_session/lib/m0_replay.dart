@@ -12,7 +12,14 @@
 //     recovery cursors + the control-health / presentation-mode / session-outcome
 //     projection. `canonical.commands` are the client's OUTBOUND intent (mirrored
 //     by the authoritative `session_started` / `command_accepted` events) and are
-//     NOT inbound frames — they are deliberately not mapped here.
+//     NOT converted into a separate inbound frame. Per-command fields, however,
+//     ARE now correlated (by order) onto their matching command-result event
+//     frames — each `canonical.commands[*]`'s `command_id` / `slot` / `value`
+//     rides onto its correlated `command_accepted` / `command_rejected` frame
+//     (intake replay; task 3.4) — and the per-seed `canonical.confirmation` block
+//     rides onto the terminal `workflow_result` / `lifecycle_transition` frame; a
+//     `canonical.snapshot.workflow.{filled_slots,gap_slots}` rides onto the
+//     snapshot frame. `canonical.commands` itself is still not its own frame.
 //   * `foldTransport(SessionTransport)` folds the ordered frames the transport
 //     replays (v1: `FixtureScenarioTransport` on a `VirtualClock`) through the
 //     pure `reduce`, returning the final immutable `SessionState`. The Clock is
@@ -78,6 +85,33 @@ List<InboundFrame> m0FramesFromSeed(SeedPayload seed) {
   final List<InboundFrame> frames = <InboundFrame>[];
   var sequence = 0;
 
+  // The ordered `canonical.confirmation` block (a single per-seed block for the
+  // intake seeds; null elsewhere) — carried onto this seed's TERMINAL frame
+  // (`workflow_result` / `lifecycle_transition`) so the reducer can source the
+  // intake outcome slot / pending confirmation from it (task 3.4). Absent for
+  // every non-intake seed, so an unbound terminal stays fail-closed.
+  final Map<String, Object?>? confirmation = _optMap(seed.canonical['confirmation']);
+
+  // The ordered command-carrying commands (command_type != start_session) —
+  // correlated BY ORDER onto the ordered command-result events
+  // (`command_accepted` / `command_rejected`) so each carries its correlated
+  // `command_id` / `slot` / `value` (task 3.4). `canonical.commands` itself is
+  // NOT converted into a separate inbound frame (see the header note).
+  final List<Map<String, Object?>> nonStartCommands = <Map<String, Object?>>[];
+  final Object? commands = seed.canonical['commands'];
+  if (commands is List) {
+    for (final Object? command in commands) {
+      if (command is! Map) {
+        continue;
+      }
+      if (_optString(command['command_type']) == 'start_session') {
+        continue;
+      }
+      nonStartCommands.add(_optMap(command) ?? const <String, Object?>{});
+    }
+  }
+  var commandResultIndex = 0;
+
   final Object? events = seed.canonical['events'];
   if (events is List) {
     for (final Object? event in events) {
@@ -85,15 +119,41 @@ List<InboundFrame> m0FramesFromSeed(SeedPayload seed) {
         continue;
       }
       sequence += 1;
+      final String eventType = _requireString(event['event_type'], 'event_type');
+
+      // Correlate a command-result event to its ordered non-start command.
+      String? commandId;
+      String? commandSlot;
+      Object? commandValue;
+      if (eventType == 'command_accepted' || eventType == 'command_rejected') {
+        if (commandResultIndex < nonStartCommands.length) {
+          final Map<String, Object?> cmd = nonStartCommands[commandResultIndex];
+          commandId = _optString(cmd['command_id']);
+          commandSlot = _optString(cmd['slot']);
+          commandValue = cmd['value'];
+        }
+        commandResultIndex += 1;
+      }
+
+      // The terminal frame carries the seed's `canonical.confirmation`.
+      final bool isTerminal =
+          eventType == 'workflow_result' || eventType == 'lifecycle_transition';
+
       frames.add(
         Avc04EventFrame(
           sequence: sequence,
-          eventType: _requireString(event['event_type'], 'event_type'),
+          eventType: eventType,
           // The seed's `authority` field IS the reducer's `eventClass`
           // (authoritative | observation).
           eventClass: _optString(event['authority']),
           producer: _optString(event['producer']),
           payload: _optMap(event['payload']),
+          commandId: commandId,
+          commandSlot: commandSlot,
+          commandValue: commandValue,
+          reason: _optString(event['reason']),
+          sessionOutcomeSignal: _optString(event['session_outcome']),
+          confirmation: isTerminal ? confirmation : null,
         ),
       );
     }
@@ -101,6 +161,13 @@ List<InboundFrame> m0FramesFromSeed(SeedPayload seed) {
 
   final Object? snapshot = seed.canonical['snapshot'];
   if (snapshot is Map) {
+    final Object? workflow = snapshot['workflow'];
+    List<Object?>? filledSlots;
+    List<Object?>? gapSlots;
+    if (workflow is Map) {
+      filledSlots = _optObjList(workflow['filled_slots']);
+      gapSlots = _optObjList(workflow['gap_slots']);
+    }
     frames.add(
       Avc12SnapshotFrame(
         stateRevision: _optInt(snapshot['state_revision']) ?? 0,
@@ -111,6 +178,8 @@ List<InboundFrame> m0FramesFromSeed(SeedPayload seed) {
         controlHealth: _normalizeControlHealth(_optString(snapshot['control_health'])),
         presentationMode: _optString(snapshot['presentation_mode']),
         sessionOutcome: _optString(snapshot['session_outcome']),
+        workflowFilledSlots: filledSlots,
+        workflowGapSlots: gapSlots,
       ),
     );
   }
@@ -171,3 +240,6 @@ Map<String, Object?>? _optMap(Object? value) {
   }
   return null;
 }
+
+List<Object?>? _optObjList(Object? value) =>
+    value is List ? <Object?>[for (final Object? e in value) e] : null;

@@ -62,6 +62,8 @@ import 'package:avatar_view/avatar_view.dart';
 import 'package:avatar_view/lightweight_portrait_avatar.dart';
 import 'package:avatar_view/text_only_avatar.dart';
 import 'package:ui_kit/a11y/a11y.dart';
+import 'package:ui_kit/effect_bound_confirmation.dart'
+    show ConfirmationEffect, EffectBoundConfirmation;
 
 import 'package:app/authority_status_strip.dart';
 import 'package:app/localization/pseudo_locale.dart';
@@ -202,6 +204,10 @@ class _AdaptiveAvatarShellState extends State<AdaptiveAvatarShell> {
   late final FocusNode _statusAnchor;
   late final Map<ShellRegion, FocusNode> _regionAnchors;
 
+  /// The invoking control the effect-bound confirmation RETURNS focus to on
+  /// close (modal a11y). Owned here so it is stable across rebuilds.
+  late final FocusNode _confirmationReturnFocus;
+
   @override
   void initState() {
     super.initState();
@@ -215,6 +221,8 @@ class _AdaptiveAvatarShellState extends State<AdaptiveAvatarShell> {
       for (final ShellRegion r in ShellRegion.values)
         r: FocusNode(debugLabel: 'focus_anchor:${r.regionKey}'),
     };
+    _confirmationReturnFocus =
+        FocusNode(debugLabel: 'confirmation_return_focus');
   }
 
   @override
@@ -226,6 +234,7 @@ class _AdaptiveAvatarShellState extends State<AdaptiveAvatarShell> {
     for (final FocusNode node in _regionAnchors.values) {
       node.dispose();
     }
+    _confirmationReturnFocus.dispose();
     super.dispose();
   }
 
@@ -369,9 +378,11 @@ class _AdaptiveAvatarShellState extends State<AdaptiveAvatarShell> {
                             emphasis: emphasis.of(ShellRegion.contextPanel),
                             anchor: _regionAnchors[ShellRegion.contextPanel]!,
                             order: 50,
-                            child: _LabelledPanel(
-                              title: tr('Context'),
-                              body: tr('Workflow: ${vs.workflowProjection ?? '—'}'),
+                            child: _ContextPanel(
+                              workflowProjection: vs.workflowProjection,
+                              askedSlots: vs.askedSlots,
+                              filledSlots: vs.filledSlots,
+                              tr: tr,
                             ),
                           ),
                           // --- Region 4: action_bar -----------------------------
@@ -380,11 +391,13 @@ class _AdaptiveAvatarShellState extends State<AdaptiveAvatarShell> {
                             emphasis: emphasis.of(ShellRegion.actionBar),
                             anchor: _regionAnchors[ShellRegion.actionBar]!,
                             order: 60,
-                            child: _LabelledPanel(
-                              title: tr('Actions'),
-                              body: tr(vs.governedActionsPaused
-                                  ? 'Governed actions paused'
-                                  : 'No pending actions'),
+                            child: _ActionBar(
+                              governedActionsPaused: vs.governedActionsPaused,
+                              outcomeSlot: vs.outcomeSlot,
+                              commandResults: vs.commandResults,
+                              pendingConfirmation: vs.pendingConfirmation,
+                              confirmationReturnFocus: _confirmationReturnFocus,
+                              tr: tr,
                             ),
                           ),
                           // --- Region 5: handoff_settings -----------------------
@@ -839,6 +852,201 @@ class _LabelledPanel extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The `context_panel` region content — the workflow projection plus (when the
+/// intake fixture carries them) the asked / filled workflow slots. The slot rows
+/// render ONLY when non-empty, so a non-intake view-state is visually unchanged
+/// (the released goldens are unaffected).
+class _ContextPanel extends StatelessWidget {
+  const _ContextPanel({
+    required this.workflowProjection,
+    required this.askedSlots,
+    required this.filledSlots,
+    required this.tr,
+  });
+
+  final Object? workflowProjection;
+  final List<Object?> askedSlots;
+  final List<Object?> filledSlots;
+  final String Function(String) tr;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(
+          tr('Context'),
+          style: const TextStyle(fontSize: 13, color: Color(0xFF8FA0BC)),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          tr('Workflow: ${workflowProjection ?? '—'}'),
+          style: const TextStyle(fontSize: 14, color: Color(0xFFE6ECF6)),
+        ),
+        if (askedSlots.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              tr('Asked: ${_joinSlots(askedSlots)}'),
+              key: const ValueKey<String>('workflow:asked_slots'),
+              style: const TextStyle(fontSize: 13, color: Color(0xFFB9C4D6)),
+            ),
+          ),
+        if (filledSlots.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              tr('Filled: ${_joinSlots(filledSlots)}'),
+              key: const ValueKey<String>('workflow:filled_slots'),
+              style: const TextStyle(fontSize: 13, color: Color(0xFFB9C4D6)),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// The `action_bar` region content — the governed-action status plus (when the
+/// intake fixture carries them) the terminal OUTCOME SLOT, the no-double-apply
+/// COMMAND-RESULTS ledger, and the effect-bound PENDING CONFIRMATION. Every
+/// intake surface renders ONLY when its axis is populated, so a non-intake
+/// view-state is visually unchanged (the released goldens are unaffected). The
+/// shell authors no authority: the confirmation's callbacks are inert (the
+/// read-only replay client emits no authoritative decision).
+class _ActionBar extends StatelessWidget {
+  const _ActionBar({
+    required this.governedActionsPaused,
+    required this.outcomeSlot,
+    required this.commandResults,
+    required this.pendingConfirmation,
+    required this.confirmationReturnFocus,
+    required this.tr,
+  });
+
+  final bool governedActionsPaused;
+  final Map<String, Object?>? outcomeSlot;
+  final List<Object?> commandResults;
+  final Map<String, Object?>? pendingConfirmation;
+  final FocusNode confirmationReturnFocus;
+  final String Function(String) tr;
+
+  @override
+  Widget build(BuildContext context) {
+    final Map<String, Object?>? slot = outcomeSlot;
+    final Map<String, Object?>? pending = pendingConfirmation;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(
+          tr('Actions'),
+          style: const TextStyle(fontSize: 13, color: Color(0xFF8FA0BC)),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          tr(governedActionsPaused
+              ? 'Governed actions paused'
+              : 'No pending actions'),
+          style: const TextStyle(fontSize: 14, color: Color(0xFFE6ECF6)),
+        ),
+        // --- Terminal outcome slot (completed OR withdrawn/cancelled) ---------
+        if (slot != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Container(
+              key: const ValueKey<String>('outcome_slot'),
+              width: double.infinity,
+              child: Text(
+                // A non-color, glyph-based marker distinguishes the completed
+                // terminal ([done]) from a withdrawn / cancelled one ([ended]).
+                tr('${_outcomeMarker(slot)} ${_renderOutcomeSlot(slot)}'),
+                style: const TextStyle(fontSize: 13, color: Color(0xFFB9C4D6)),
+              ),
+            ),
+          ),
+        // --- The no-double-apply command-results ledger ----------------------
+        if (commandResults.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Column(
+              key: const ValueKey<String>('command_results'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  tr('Command results'),
+                  style:
+                      const TextStyle(fontSize: 12, color: Color(0xFF8FA0BC)),
+                ),
+                for (int i = 0; i < commandResults.length; i++)
+                  Text(
+                    tr(_renderCommandResult(commandResults[i])),
+                    key: ValueKey<String>('command_result:$i'),
+                    style: const TextStyle(
+                        fontSize: 13, color: Color(0xFFB9C4D6)),
+                  ),
+              ],
+            ),
+          ),
+        // --- Effect-bound pending confirmation (AVC-06) ----------------------
+        if (pending != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: EffectBoundConfirmation(
+              effect: _confirmationEffect(pending, tr),
+              returnFocusTo: confirmationReturnFocus,
+              // The read-only replay client authors NO authority — the decision
+              // callbacks are inert (no authoritative event is emitted here).
+              onConfirm: (_) {},
+              onCancel: () {},
+              onAnnounce: (_) {},
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+String _joinSlots(List<Object?> slots) =>
+    slots.map((Object? s) => '$s').join(', ');
+
+/// A non-color glyph marker for the outcome kind (completed vs ended) — legible
+/// without hue and frame-exact (never a missing-glyph box).
+String _outcomeMarker(Map<String, Object?> slot) =>
+    slot.containsKey('effect_ref') ? '[done]' : '[ended]';
+
+/// Render the outcome slot as a stable single line with keys in sorted order.
+String _renderOutcomeSlot(Map<String, Object?> slot) {
+  final List<String> keys = slot.keys.toList()..sort();
+  return keys.map((String k) => '$k: ${slot[k]}').join(' · ');
+}
+
+/// Render one command-results ledger entry as a stable single line.
+String _renderCommandResult(Object? entry) {
+  if (entry is! Map) return '$entry';
+  final List<String> keys = entry.keys.map((Object? k) => '$k').toList()..sort();
+  return keys.map((String k) => '$k: ${entry[k]}').join(' · ');
+}
+
+/// Build the [ConfirmationEffect] the effect-bound confirmation binds from the
+/// pending-confirmation projection (its structured fields — never a caption).
+ConfirmationEffect _confirmationEffect(
+  Map<String, Object?> pending,
+  String Function(String) tr,
+) {
+  final Object? id = pending['confirmation_id'];
+  final Object? summary = pending['effect_summary'];
+  return ConfirmationEffect(
+    effectId: id == null ? 'pending_confirmation' : '$id',
+    label: tr(summary == null ? 'Confirm action' : '$summary'),
+    boundValues: <String, Object?>{
+      for (final MapEntry<String, Object?> e in pending.entries)
+        if (e.key != 'effect_summary') e.key: e.value,
+    },
+  );
 }
 
 /// Render one [ViewRecord] as a stable single line: `kind · k1: v1 · k2: v2`

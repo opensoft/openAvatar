@@ -66,6 +66,10 @@ final class NormalizedViewState {
     this.sessionOutcome,
     this.records = const <Object?>[],
     this.pendingConfirmation,
+    this.outcomeSlot,
+    this.askedSlots = const <Object?>[],
+    this.filledSlots = const <Object?>[],
+    this.commandResults = const <Object?>[],
     this.stateRevision = 0,
     this.lastEventSequence = 0,
     this.failClosed = false,
@@ -104,6 +108,29 @@ final class NormalizedViewState {
   /// The effect-bound confirmation, when a consequential value is caption-only.
   final Map<String, Object?>? pendingConfirmation;
 
+  /// The intake TERMINAL outcome slot (additive intake axis), when a governed
+  /// action has resolved: the COMPLETED shape (`effect_ref` + `safe_message_key`,
+  /// sourced from the confirmed `canonical.confirmation` at a `workflow_result`
+  /// terminal) or the WITHDRAWN / CANCELLED shape (`outcome_label` + a non-color
+  /// cancellation cue, from a `lifecycle_transition` / AVC-06 supersede terminal).
+  /// Null (closed default) for every non-terminal / non-intake seed, so a
+  /// released seed's canonical serialization is unchanged (it does not appear).
+  final Map<String, Object?>? outcomeSlot;
+
+  /// The intake workflow slots the client ASKED this turn (additive intake axis;
+  /// the `gap_slots` of an AVC-12 `snapshot.workflow`). Empty closed default.
+  final List<Object?> askedSlots;
+
+  /// The intake workflow slots now FILLED (additive intake axis; the snapshot's
+  /// `filled_slots` plus a once-applied command's `slot`). Empty closed default.
+  final List<Object?> filledSlots;
+
+  /// The no-double-apply command-results ledger (additive intake axis) —
+  /// one `{command_id, result, applied, idempotent?, reason?}` entry per folded
+  /// authoritative `command_accepted` / `command_rejected` event. Empty closed
+  /// default (`const []`) so a released non-intake seed's bytes are unchanged.
+  final List<Object?> commandResults;
+
   /// The fencing cursor (mirrors `SessionState.stateRevision`).
   final int stateRevision;
 
@@ -131,6 +158,10 @@ final class NormalizedViewState {
     String? sessionOutcome,
     List<Object?>? records,
     Map<String, Object?>? pendingConfirmation,
+    Map<String, Object?>? outcomeSlot,
+    List<Object?>? askedSlots,
+    List<Object?>? filledSlots,
+    List<Object?>? commandResults,
     int? stateRevision,
     int? lastEventSequence,
     bool? failClosed,
@@ -145,6 +176,10 @@ final class NormalizedViewState {
     sessionOutcome: sessionOutcome ?? this.sessionOutcome,
     records: records ?? this.records,
     pendingConfirmation: pendingConfirmation ?? this.pendingConfirmation,
+    outcomeSlot: outcomeSlot ?? this.outcomeSlot,
+    askedSlots: askedSlots ?? this.askedSlots,
+    filledSlots: filledSlots ?? this.filledSlots,
+    commandResults: commandResults ?? this.commandResults,
     stateRevision: stateRevision ?? this.stateRevision,
     lastEventSequence: lastEventSequence ?? this.lastEventSequence,
     failClosed: failClosed ?? this.failClosed,
@@ -155,21 +190,39 @@ final class NormalizedViewState {
   /// The canonical projection as an ordered field map (enums lowered to their
   /// stable `.name`). The keys are snake_case view-state field names; nested
   /// maps/lists are lowered verbatim and canonically re-ordered by [toCanonical].
-  Map<String, Object?> toCanonicalMap() => <String, Object?>{
-    'control_state': controlState.name,
-    'fail_closed': failClosed,
-    'governed_actions_paused': governedActionsPaused,
-    'handoff': handoff,
-    'last_event_sequence': lastEventSequence,
-    'media_state': mediaState,
-    'pending_confirmation': pendingConfirmation,
-    'presentation_mode': presentationMode.name,
-    'records': records,
-    'session_lifecycle': sessionLifecycle,
-    'session_outcome': sessionOutcome,
-    'state_revision': stateRevision,
-    'workflow_projection': workflowProjection,
-  };
+  Map<String, Object?> toCanonicalMap() {
+    final Map<String, Object?> map = <String, Object?>{
+      'control_state': controlState.name,
+      'fail_closed': failClosed,
+      'governed_actions_paused': governedActionsPaused,
+      'handoff': handoff,
+      'last_event_sequence': lastEventSequence,
+      'media_state': mediaState,
+      'pending_confirmation': pendingConfirmation,
+      'presentation_mode': presentationMode.name,
+      'records': records,
+      'session_lifecycle': sessionLifecycle,
+      'session_outcome': sessionOutcome,
+      'state_revision': stateRevision,
+      'workflow_projection': workflowProjection,
+    };
+    // Additive intake axes are emitted ONLY when non-default (closed/empty), so a
+    // released non-intake seed — which never sets them — serializes to the SAME
+    // bytes as before this change (gate iii byte-identity preserved).
+    if (outcomeSlot != null) {
+      map['outcome_slot'] = outcomeSlot;
+    }
+    if (askedSlots.isNotEmpty) {
+      map['asked_slots'] = askedSlots;
+    }
+    if (filledSlots.isNotEmpty) {
+      map['filled_slots'] = filledSlots;
+    }
+    if (commandResults.isNotEmpty) {
+      map['command_results'] = commandResults;
+    }
+    return map;
+  }
 
   /// A canonical, STABLE serialization — the byte-identity surface (gate iii /
   /// SC-001). Every map key (top-level AND nested) is sorted before encoding, so

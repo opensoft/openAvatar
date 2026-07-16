@@ -103,6 +103,20 @@ scripts:
       Offline, platform-agnostic.
     run: dart run packages/avc_session/tool/replay_determinism.dart
 
+  gate-intake-conformance:
+    description: >
+      NEW ADDITIVE intake conformance check (change enable-avatar-patient-intake-demo,
+      Tier B) — folds each of the five intake-* deterministic seeds through the M0
+      replay path (m0FramesFromSeed → FixtureScenarioTransport on a VirtualClock →
+      foldTransport) and asserts the folded normalized view-state MATCHES the seed's
+      declared expected.view_state (outcome_slot, asked/filled slots, command_results,
+      pending_confirmation, governed-commands-enabled, session_outcome, media/control
+      state, workflow_projection, state_revision, presentation_mode). Distinct from
+      gate (iii): gate (iii) asserts two folds are byte-identical (determinism), this
+      asserts the fold is CORRECT (conformance). Does NOT modify gate (iii) or the
+      other eight gates. Offline, platform-agnostic; exits non-zero on any divergence.
+    run: dart run packages/avc_session/tool/intake_view_state_conformance.dart
+
   guard-gen-contracts:
     description: >
       T017 gen_contracts --check — regenerates the closed registry enums from the
@@ -200,6 +214,7 @@ scripts:
       - gate-schema-conformance
       - gate-afuv-conformance
       - gate-replay-determinism
+      - gate-intake-conformance
       - gate-authority-derivation
       - gate-boundary-check
       - gate-production-boundary
@@ -236,6 +251,7 @@ scripts:
       - gate-schema-conformance
       - gate-afuv-conformance
       - gate-replay-determinism
+      - gate-intake-conformance
       - gate-golden
       - gate-accessibility
       - gate-authority-derivation

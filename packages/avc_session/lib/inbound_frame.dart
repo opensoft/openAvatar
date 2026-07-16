@@ -43,6 +43,12 @@ final class Avc04EventFrame extends InboundFrame {
     this.eventClass,
     this.producer,
     this.payload,
+    this.commandId,
+    this.commandSlot,
+    this.commandValue,
+    this.reason,
+    this.sessionOutcomeSignal,
+    this.confirmation,
   });
 
   /// Adapt a decoded AVC-04 [SessionEvent] envelope (T018) into a frame — the
@@ -72,6 +78,37 @@ final class Avc04EventFrame extends InboundFrame {
   /// The event payload (structurally credential/SDP-free; enforced upstream).
   final Map<String, Object?>? payload;
 
+  /// The `command_id` of the `canonical.commands` entry CORRELATED (by order)
+  /// to this command-result event (intake replay; task 3.4). Keys the intake
+  /// `command_results` no-double-apply ledger. Null when the correlated command
+  /// declares none (or this is not a command-result event).
+  final String? commandId;
+
+  /// The correlated command's `slot` (intake replay) — folded into `filled_slots`
+  /// on the once-applied resolution. Null when the command declares none.
+  final String? commandSlot;
+
+  /// The correlated command's `value` (intake replay). Carried verbatim; null
+  /// when the command declares none.
+  final Object? commandValue;
+
+  /// The event's top-level `reason` (e.g. `command_rejected.reason:
+  /// idempotency_conflict`) — projected into the intake `command_results` ledger.
+  final String? reason;
+
+  /// A `lifecycle_transition`'s top-level `session_outcome` signal (e.g. the
+  /// decline terminal's `abandoned`), carried onto the terminal frame (task 3.4).
+  final String? sessionOutcomeSignal;
+
+  /// The `canonical.confirmation` block carried onto this seed's TERMINAL frame
+  /// (`workflow_result` / `lifecycle_transition`) for the intake seeds (task 3.4):
+  /// the CONFIRMED flat shape (`scope.action`, `decision: confirmed`), the
+  /// DECLINED flat shape, or the supersede `{proposed, superseded_by}` shape. The
+  /// reducer sources the intake outcome slot / pending confirmation from it. Null
+  /// for every seed that carries no `canonical.confirmation` — so an unbound
+  /// `workflow_result` (e.g. a handoff escalation) stays fail-closed.
+  final Map<String, Object?>? confirmation;
+
   @override
   bool operator ==(Object other) =>
       other is Avc04EventFrame &&
@@ -79,11 +116,28 @@ final class Avc04EventFrame extends InboundFrame {
       other.eventType == eventType &&
       other.eventClass == eventClass &&
       other.producer == producer &&
+      other.commandId == commandId &&
+      other.commandSlot == commandSlot &&
+      _deepEquals(other.commandValue, commandValue) &&
+      other.reason == reason &&
+      other.sessionOutcomeSignal == sessionOutcomeSignal &&
+      _deepEquals(other.confirmation, confirmation) &&
       _deepEquals(other.payload, payload);
 
   @override
-  int get hashCode =>
-      Object.hash(sequence, eventType, eventClass, producer, _deepHash(payload));
+  int get hashCode => Object.hash(
+        sequence,
+        eventType,
+        eventClass,
+        producer,
+        commandId,
+        commandSlot,
+        _deepHash(commandValue),
+        reason,
+        sessionOutcomeSignal,
+        _deepHash(confirmation),
+        _deepHash(payload),
+      );
 
   @override
   String toString() =>
@@ -101,6 +155,8 @@ final class Avc12SnapshotFrame extends InboundFrame {
     this.controlHealth,
     this.presentationMode,
     this.sessionOutcome,
+    this.workflowFilledSlots,
+    this.workflowGapSlots,
   });
 
   /// Adapt a decoded AVC-12 [StateSnapshot] envelope (T018) into a frame — the
@@ -136,6 +192,15 @@ final class Avc12SnapshotFrame extends InboundFrame {
   /// The kernel session outcome (registry-governed), when present.
   final String? sessionOutcome;
 
+  /// The AVC-12 `snapshot.workflow.filled_slots` — the workflow slots the
+  /// authority has already filled (intake replay; `intake-ask-only-the-gap`).
+  /// Null when the snapshot carries no `workflow` projection.
+  final List<Object?>? workflowFilledSlots;
+
+  /// The AVC-12 `snapshot.workflow.gap_slots` — the single missing slot(s) the
+  /// client asks this turn (intake replay). Null when absent.
+  final List<Object?>? workflowGapSlots;
+
   @override
   bool operator ==(Object other) =>
       other is Avc12SnapshotFrame &&
@@ -144,7 +209,9 @@ final class Avc12SnapshotFrame extends InboundFrame {
       other.sessionEpoch == sessionEpoch &&
       other.controlHealth == controlHealth &&
       other.presentationMode == presentationMode &&
-      other.sessionOutcome == sessionOutcome;
+      other.sessionOutcome == sessionOutcome &&
+      _deepEquals(other.workflowFilledSlots, workflowFilledSlots) &&
+      _deepEquals(other.workflowGapSlots, workflowGapSlots);
 
   @override
   int get hashCode => Object.hash(
@@ -154,6 +221,8 @@ final class Avc12SnapshotFrame extends InboundFrame {
     controlHealth,
     presentationMode,
     sessionOutcome,
+    _deepHash(workflowFilledSlots),
+    _deepHash(workflowGapSlots),
   );
 
   @override

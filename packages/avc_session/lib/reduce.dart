@@ -65,6 +65,35 @@ const Set<String> _recognizedAuthoritativeEvents = <String>{
   'lifecycle_transition',
 };
 
+/// Whether an authoritative event [f] is recognized (and so NOT fail-closed) in
+/// the current state [s]. Beyond the static [_recognizedAuthoritativeEvents]
+/// vocabulary, two intake terminals are recognized ONLY when they carry the
+/// bound authority to project safely — otherwise they stay fail-closed:
+///   * `workflow_result` is recognized only when BOUND to a CONFIRMED effect (a
+///     confirmed `canonical.confirmation` on the frame); an unbound
+///     `workflow_result` (e.g. a handoff escalation with no confirmation) has no
+///     safe completed effect to project and fails closed (unchanged behaviour);
+///   * `command_rejected` is recognized only WITHIN an intake command/confirmation
+///     flow — a correlated `command_id` (the idempotency ledger) OR an active
+///     pending confirmation (a superseded decision); an out-of-flow rejection
+///     (e.g. an epoch-fence denial that carries neither) fails closed (unchanged).
+/// This keeps the released non-intake seeds that use these event names
+/// (`avatar-handoff-escalation`, `lease-epoch-takeover`) byte-identical.
+bool _isRecognizedAuthoritative(SessionState s, Avc04EventFrame f) {
+  if (_recognizedAuthoritativeEvents.contains(f.eventType)) {
+    return true;
+  }
+  switch (f.eventType) {
+    case 'workflow_result':
+      final Map<String, Object?>? c = f.confirmation;
+      return c != null && c['decision'] == 'confirmed';
+    case 'command_rejected':
+      return f.commandId != null || s.viewState.pendingConfirmation != null;
+    default:
+      return false;
+  }
+}
+
 /// The approved authoritative producers (AVC-04: only broker / control_api /
 /// authority_stub / human may emit authoritative results). A null producer is
 /// the trusted fixture convention (producer omitted ⇒ trusted).
@@ -129,9 +158,8 @@ const Set<String> _forbiddenPayloadKeys = <String>{
   // Fail-closed content checks (independent of sequence). An observation-class
   // event carries no authority, so the enum/producer guards apply only to
   // authoritative events; a forbidden payload key fails closed on any event.
-  if (authoritative &&
-      !_recognizedAuthoritativeEvents.contains(f.eventType)) {
-    return (_failClosed(s), const <Effect>[]); // unknown enum
+  if (authoritative && !_isRecognizedAuthoritative(s, f)) {
+    return (_failClosed(s), const <Effect>[]); // unknown enum / unbound terminal
   }
   if (authoritative &&
       f.producer != null &&
@@ -244,6 +272,47 @@ const Set<String> _forbiddenPayloadKeys = <String>{
             viewState: ns.viewState.copyWith(mediaState: 'processing'),
           );
         }
+        // Intake no-double-apply ledger: fold a correlated command into
+        // `command_results` (+ `filled_slots` on the once-applied resolution).
+        // No-op unless the event carries a correlated `command_id` (task 3.2).
+        ns = _foldIntakeCommand(ns, f, rejected: false);
+      case 'workflow_result':
+        // A COMPLETED governed action bound to a CONFIRMED effect → the intake
+        // completion outcome slot (NEVER a session-level `session_outcome`),
+        // sourced from the confirmed `canonical.confirmation` on the frame; the
+        // avatar returns to its resting authorized baseline. Recognition already
+        // guaranteed a confirmed confirmation (see `_isRecognizedAuthoritative`).
+        final Map<String, Object?>? cw = f.confirmation;
+        if (cw != null && cw['decision'] == 'confirmed') {
+          final Object? scope = cw['scope'];
+          final Object? action = scope is Map ? scope['action'] : null;
+          ns = ns.copyWith(
+            viewState: ns.viewState.copyWith(
+              outcomeSlot: <String, Object?>{
+                if (action != null) 'effect_ref': action,
+                'safe_message_key': 'msg.action_completed',
+              },
+              mediaState: _restingMediaState(ns),
+            ),
+          );
+        }
+      case 'command_rejected':
+        // An intake rejection is an authored fence, NOT a control failure — it
+        // folds into the ledger (idempotency) and returns to the resting
+        // baseline (never `blocked`). Recognition already bounded this to an
+        // in-flow rejection.
+        ns = _foldIntakeCommand(ns, f, rejected: true);
+        ns = ns.copyWith(
+          viewState: ns.viewState.copyWith(mediaState: _restingMediaState(ns)),
+        );
+      case 'lifecycle_transition':
+        // Intake terminals sourced from the `canonical.confirmation` on the
+        // frame: an AVC-06 SUPERSEDE (`superseded_by` present) voids the pending
+        // v1 (a `cancelled` outcome) and surfaces the corrected v2 as the pending
+        // confirmation; a DECLINE (`decision: declined`) renders a `withdrawn`
+        // outcome. A non-intake `lifecycle_transition` (a denial / control-state
+        // transition) carries no confirmation → cursor-advance only (unchanged).
+        ns = _applyLifecycleTransition(ns, f);
       case 'media_revoked':
       case 'consent_withdrawn':
       case 'revocation':
@@ -307,6 +376,132 @@ const Set<String> _forbiddenPayloadKeys = <String>{
   );
 }
 
+/// The resting authorized baseline media state — `capture_authorized` under an
+/// open media gate + healthy control (an intake terminal returns the avatar to
+/// rest, NEVER `speaking`, NEVER `blocked`); otherwise the current media state.
+String _restingMediaState(SessionState ns) =>
+    ns.mediaAuthorized && ns.viewState.controlState == ControlState.healthy
+        ? 'capture_authorized'
+        : ns.viewState.mediaState;
+
+/// Fold a correlated intake command event into the `command_results`
+/// no-double-apply ledger (and, on the once-applied resolution, `filled_slots`).
+///
+/// Keyed on the `command_id` correlated onto the frame from `canonical.commands`
+/// (task 3.4). A no-op unless the event carries one — so happy-path / decline /
+/// ask-only-the-gap `command_accepted` events (no correlated id) never grow the
+/// ledger. Classification (design D2 item 5): the FIRST resolution of a
+/// `command_id` is `applied: true`; a repeat `command_accepted` under the same id
+/// is `applied: false, idempotent: true`; a `command_rejected` is `applied:
+/// false` with its `reason`. Deliberately does NOT touch `appliedCommandIds` /
+/// the `CommandResultFrame` path (the M0 replay never emits one).
+SessionState _foldIntakeCommand(
+  SessionState ns,
+  Avc04EventFrame f, {
+  required bool rejected,
+}) {
+  final String? id = f.commandId;
+  if (id == null) {
+    return ns;
+  }
+  final List<Object?> ledger = List<Object?>.of(ns.viewState.commandResults);
+  final bool alreadyResolved = ledger.any(
+    (Object? e) => e is Map && e['command_id'] == id,
+  );
+  List<Object?> filled = ns.viewState.filledSlots;
+
+  final Map<String, Object?> entry;
+  if (rejected) {
+    entry = <String, Object?>{
+      'command_id': id,
+      'result': 'rejected',
+      if (f.reason != null) 'reason': f.reason,
+      'applied': false,
+    };
+  } else if (!alreadyResolved) {
+    // First resolution — applied exactly once; fold its slot into filled_slots.
+    entry = <String, Object?>{
+      'command_id': id,
+      'result': 'accepted',
+      'applied': true,
+    };
+    if (f.commandSlot != null && !filled.contains(f.commandSlot)) {
+      filled = <Object?>[...filled, f.commandSlot];
+    }
+  } else {
+    // A repeat under the same id — idempotent, NOT re-applied.
+    entry = <String, Object?>{
+      'command_id': id,
+      'result': 'accepted',
+      'applied': false,
+      'idempotent': true,
+    };
+  }
+  ledger.add(entry);
+  return ns.copyWith(
+    viewState: ns.viewState.copyWith(
+      commandResults: ledger,
+      filledSlots: filled,
+    ),
+  );
+}
+
+/// Project an intake `lifecycle_transition` terminal from the frame's carried
+/// `canonical.confirmation` (task 3.2). A non-intake transition (no confirmation)
+/// is a cursor-advance only — leaving every released seed byte-identical.
+SessionState _applyLifecycleTransition(SessionState ns, Avc04EventFrame f) {
+  final Map<String, Object?>? c = f.confirmation;
+  if (c == null) {
+    return ns;
+  }
+  final Object? supersededBy = c['superseded_by'];
+  if (supersededBy is Map) {
+    // AVC-06 supersede: void the pending v1 (a `cancelled` outcome) and surface
+    // the corrected v2 as the pending effect-bound confirmation.
+    final Object? proposed = c['proposed'];
+    final Map<Object?, Object?> v1 =
+        proposed is Map ? proposed : const <Object?, Object?>{};
+    return ns.copyWith(
+      viewState: ns.viewState.copyWith(
+        outcomeSlot: <String, Object?>{
+          'outcome_label': 'cancelled',
+          'cancellation_signal': 'avc06_supersede',
+          if (v1['confirmation_id'] != null)
+            'superseded_confirmation_id': v1['confirmation_id'],
+          if (v1['confirmation_version'] != null)
+            'superseded_confirmation_version': v1['confirmation_version'],
+          'safe_message_key': 'msg.action_superseded',
+        },
+        pendingConfirmation: <String, Object?>{
+          if (supersededBy['confirmation_id'] != null)
+            'confirmation_id': supersededBy['confirmation_id'],
+          if (supersededBy['confirmation_version'] != null)
+            'confirmation_version': supersededBy['confirmation_version'],
+          if (supersededBy['effect_summary'] != null)
+            'effect_summary': supersededBy['effect_summary'],
+          if (supersededBy['risk_class'] != null)
+            'risk_class': supersededBy['risk_class'],
+        },
+        mediaState: _restingMediaState(ns),
+      ),
+    );
+  }
+  if (c['decision'] == 'declined') {
+    // Decline / withdraw terminal — the attempt is abandoned; render withdrawn.
+    return ns.copyWith(
+      viewState: ns.viewState.copyWith(
+        outcomeSlot: <String, Object?>{
+          'outcome_label': 'withdrawn',
+          'reason': 'attempt_abandoned',
+          'safe_message_key': 'msg.action_declined',
+        },
+        mediaState: _restingMediaState(ns),
+      ),
+    );
+  }
+  return ns;
+}
+
 // ---------------------------------------------------------------------------
 // AVC-12 snapshot.
 // ---------------------------------------------------------------------------
@@ -364,7 +559,7 @@ const Set<String> _forbiddenPayloadKeys = <String>{
     mode = parsed;
   }
 
-  final NormalizedViewState vs = s.viewState.copyWith(
+  NormalizedViewState vs = s.viewState.copyWith(
     controlState: control,
     failClosed: failClosed,
     governedActionsPaused: paused,
@@ -374,6 +569,22 @@ const Set<String> _forbiddenPayloadKeys = <String>{
     stateRevision: f.stateRevision,
     lastEventSequence: f.lastEventSequence,
   );
+
+  // Intake workflow-slot projection (task 3.2): the AVC-12 snapshot carries the
+  // partially-filled workflow — the client asked ONLY the gap and the gap value
+  // is now accepted, so `asked_slots` is the gap and `filled_slots` is the prior
+  // filled set plus the gap. The avatar returns to its resting authorized
+  // baseline. Absent `workflow` slots (every non-intake seed) this is skipped, so
+  // the released seeds' canonical bytes are unchanged.
+  if (f.workflowGapSlots != null || f.workflowFilledSlots != null) {
+    vs = vs.copyWith(
+      askedSlots: <Object?>[...?f.workflowGapSlots],
+      filledSlots: <Object?>[...?f.workflowFilledSlots, ...?f.workflowGapSlots],
+      mediaState: s.mediaAuthorized && control == ControlState.healthy
+          ? 'capture_authorized'
+          : mediaState,
+    );
+  }
 
   // The snapshot FIXES the barrier: adopt its cursors, clear any buffered
   // events (a fresh barrier), and clear the restart flag (recovery accomplished).
