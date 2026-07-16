@@ -48,6 +48,22 @@ import 'session_notifier.dart';
 const String _kInitialScenario =
     String.fromEnvironment('XF_LAB_SCENARIO', defaultValue: 'offline-acceptance');
 
+/// The curated "Patient intake" demo track: the five `intake-*` seeds in a FIXED
+/// presentation order (matched by an id SUBSTRING so the disk enumeration order
+/// is irrelevant), each with a short presenter label. The remaining vendored
+/// seeds are never deleted — they move behind the "Advanced (all seeds)" toggle.
+const List<(String, String)> kIntakeDemoTrack = <(String, String)>[
+  ('intake-happy-path', 'Happy path'),
+  ('intake-ask-only-the-gap', 'Ask only the gap'),
+  ('intake-idempotency-conflict', 'Idempotency conflict'),
+  ('intake-supersede-correction', 'Supersede correction'),
+  ('intake-decline-withdraw', 'Decline / withdraw'),
+];
+
+/// The Kiosk presentation viewport — presenter mode hides the harness control
+/// chrome at this size so the production shell fills the frame.
+const Size kKioskViewport = Size(1440, 900);
+
 void main() {
   assert(
     kHarnessCompiledIn,
@@ -108,6 +124,16 @@ Future<List<LabScenario>> loadDeterministicScenarios() async {
   }
   return scenarios;
 }
+
+/// Test-only seam: build the harness home over an in-memory scenario list
+/// (bypassing the disk fixture loader) so a widget test can drive the real
+/// `_LabHomeState` rebuild path — the memoized-decorated-frames behaviour
+/// (cursor survival under an active failure mode). Not referenced by the
+/// production `main.dart` or the harness `main()`; harness behaviour is
+/// unchanged.
+@visibleForTesting
+Widget buildLabHomeForTest(List<LabScenario> scenarios) =>
+    _LabHome(scenarios: scenarios);
 
 class _LabApp extends StatelessWidget {
   const _LabApp();
@@ -186,21 +212,43 @@ class _LabHomeState extends State<_LabHome> {
     return i >= 0 ? i : 0;
   }
 
+  /// Memoized decorated frames + the key they were computed for. Under a failure
+  /// mode `InjectingScenario.frames` returns a fresh `base.sublist(...)` on every
+  /// call, so recomputing it on every `build` would hand the SAME keyed
+  /// `ProviderScope` a NEW-identity override value on unrelated rebuilds
+  /// (latency, viewport, pseudo-locale, reduced-motion) — re-running
+  /// `SessionNotifier.build` and resetting the run cursor mid-demo. Memoizing by
+  /// exactly the frame-affecting inputs `(scenario, failureMode)` keeps the list
+  /// identity stable across those rebuilds.
+  List<InboundFrame>? _decoratedFrames;
+  String? _decoratedFramesKey;
+
+  List<InboundFrame> _memoizedDecoratedFrames(LabScenario scenario) {
+    final String key = 'scenario-${scenario.id}-${_failureMode.name}';
+    if (_decoratedFramesKey != key || _decoratedFrames == null) {
+      _decoratedFramesKey = key;
+      // Latency does not change the frames (it is applied by the stepper), so it
+      // is deliberately excluded from the memo key.
+      _decoratedFrames = InjectingScenario(
+        base: scenario.frames,
+        failureMode: _failureMode,
+      ).frames;
+    }
+    return _decoratedFrames!;
+  }
+
   @override
   Widget build(BuildContext context) {
     final LabScenario scenario = widget.scenarios[_selected];
-    final InjectingScenario injection = InjectingScenario(
-      base: scenario.frames,
-      latency: _latency,
-      failureMode: _failureMode,
-    );
+    final List<InboundFrame> decoratedFrames =
+        _memoizedDecoratedFrames(scenario);
     return ProviderScope(
       // Re-key on the frame-affecting inputs so the Notifier re-arms from the
       // decorated stream (scenario selection + failure-injection transform).
       key: ValueKey<String>('scenario-${scenario.id}-${_failureMode.name}'),
       overrides: <Override>[
-        // THE fixture-replay + failure-injection seam.
-        sessionScenarioProvider.overrideWithValue(injection.frames),
+        // THE fixture-replay + failure-injection seam (memoized identity).
+        sessionScenarioProvider.overrideWithValue(decoratedFrames),
       ],
       child: _LabBody(
         scenarios: widget.scenarios,
@@ -264,7 +312,38 @@ class _LabBodyState extends ConsumerState<_LabBody> {
   /// True while a latency-paced "play" loop is advancing frames.
   bool _playing = false;
 
+  /// Whether the "Advanced (all seeds)" selector is revealed (purely a harness
+  /// presentation toggle — it does not affect the fixture-replay scope key).
+  bool _advanced = false;
+
   void _resetLog() => setState(_emittedLog.clear);
+
+  /// The curated intake track resolved against the loaded scenarios: `(index,
+  /// label)` for every demo-track entry whose seed is present, in fixed demo
+  /// order.
+  List<(int, String)> get _intakeTrack {
+    final List<(int, String)> track = <(int, String)>[];
+    for (final (String idPart, String label) in kIntakeDemoTrack) {
+      final int i = widget.scenarios
+          .indexWhere((LabScenario s) => s.id.contains(idPart));
+      if (i >= 0) {
+        track.add((i, label));
+      }
+    }
+    return track;
+  }
+
+  /// The remaining (non-intake) seed indices — reachable behind the advanced
+  /// toggle, never deleted.
+  List<int> get _advancedSeedIndices {
+    final List<int> out = <int>[];
+    for (int i = 0; i < widget.scenarios.length; i++) {
+      if (!widget.scenarios[i].id.contains('intake')) {
+        out.add(i);
+      }
+    }
+    return out;
+  }
 
   /// Scrub to [sequence]: reset then fold that many frames (event step/scrub).
   void _scrubTo(int sequence) {
@@ -322,7 +401,7 @@ class _LabBodyState extends ConsumerState<_LabBody> {
     // The live rendered PRODUCTION surface, driven by the harness toggles through
     // the SAME production flags the shell reads (FR-032): pseudo-locale via a
     // PseudoLocaleScope, reduced motion via MediaQuery.disableAnimations.
-    Widget surface = PseudoLocaleScope(
+    final Widget shell = PseudoLocaleScope(
       enabled: widget.pseudoLocale,
       child: Builder(
         builder: (BuildContext context) => MediaQuery(
@@ -331,6 +410,21 @@ class _LabBodyState extends ConsumerState<_LabBody> {
           child: AdaptiveAvatarShell(viewState: run.viewState),
         ),
       ),
+    );
+
+    // The presenter next/prev overlay — guided demo chrome on TOP of the shell
+    // (so it stays reachable in kiosk presentation), reusing the existing
+    // step/play/reset controls.
+    Widget surface = Stack(
+      children: <Widget>[
+        Positioned.fill(child: shell),
+        Positioned(
+          left: 12,
+          right: 12,
+          bottom: 12,
+          child: _presenterOverlay(run),
+        ),
+      ],
     );
     final Size? vp = widget.viewport.size;
     if (vp != null) {
@@ -348,9 +442,18 @@ class _LabBodyState extends ConsumerState<_LabBody> {
       );
     }
 
+    // Kiosk presentation: hide the harness control chrome so the shell fills the
+    // frame (harness-side only — the production shell is unchanged, so the
+    // f1_shell_kiosk golden is unaffected).
+    final bool kiosk = widget.viewport.size == kKioskViewport;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Avatar Client Lab — XF_LAB harness')),
-      body: Row(
+      appBar: kiosk
+          ? null
+          : AppBar(title: const Text('Avatar Client Lab — XF_LAB harness')),
+      body: kiosk
+          ? surface
+          : Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           // The live rendered surface (the production shell).
@@ -364,12 +467,44 @@ class _LabBodyState extends ConsumerState<_LabBody> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  _section('Scenario (vendored deterministic seeds)'),
-                  DropdownButton<int>(
-                    value: widget.selected,
-                    isExpanded: true,
-                    items: <DropdownMenuItem<int>>[
-                      for (int i = 0; i < widget.scenarios.length; i++)
+                  _section('Patient intake'),
+                  RadioGroup<int>(
+                    groupValue: widget.selected,
+                    onChanged: (int? i) {
+                      if (i != null) {
+                        _resetLog();
+                        widget.onSelect(i);
+                      }
+                    },
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        for (final (int index, String label) in _intakeTrack)
+                          RadioListTile<int>(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            value: index,
+                            title: Text(label),
+                          ),
+                      ],
+                    ),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Advanced (all seeds)'),
+                    value: _advanced,
+                    onChanged: (bool v) => setState(() => _advanced = v),
+                  ),
+                  if (_advanced)
+                    DropdownButton<int>(
+                      key: const ValueKey<String>('advanced-seed-dropdown'),
+                      value: _advancedSeedIndices.contains(widget.selected)
+                          ? widget.selected
+                          : null,
+                      isExpanded: true,
+                      hint: const Text('Advanced seed…'),
+                      items: <DropdownMenuItem<int>>[
+                        for (final int i in _advancedSeedIndices)
                         DropdownMenuItem<int>(
                           value: i,
                           child: Text(widget.scenarios[i].id),
@@ -544,5 +679,58 @@ class _LabBodyState extends ConsumerState<_LabBody> {
         padding: const EdgeInsets.only(bottom: 6),
         child: Text(title,
             style: const TextStyle(fontWeight: FontWeight.bold)),
+      );
+
+  /// The presenter next/prev overlay — guided demo chrome mounted ON the shell so
+  /// it survives the kiosk chrome-hiding. Reuses the existing step/play/reset
+  /// stepper (Next = step the next ordered frame; Prev = scrub back one), with a
+  /// short per-step caption. Presentation only — it folds no new frame.
+  Widget _presenterOverlay(SessionRun run) => Material(
+        color: const Color(0xE610131A),
+        elevation: 6,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              OutlinedButton(
+                onPressed: run.cursor > 0 && !_playing
+                    ? () => _scrubTo(run.cursor - 1)
+                    : null,
+                child: const Text('Prev'),
+              ),
+              const SizedBox(width: 12),
+              Flexible(
+                child: Text(
+                  'Frame ${run.cursor} of ${run.total}',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 12),
+              FilledButton(
+                onPressed: run.hasNext && !_playing
+                    ? () => ref.read(sessionRunProvider.notifier).stepNext()
+                    : null,
+                child: const Text('Next'),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton(
+                onPressed: run.hasNext && !_playing ? _play : null,
+                child: Text(_playing ? 'Playing…' : 'Play'),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                onPressed: _playing
+                    ? null
+                    : () {
+                        ref.read(sessionRunProvider.notifier).reset();
+                        _resetLog();
+                      },
+                child: const Text('Reset'),
+              ),
+            ],
+          ),
+        ),
       );
 }

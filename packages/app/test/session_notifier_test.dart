@@ -124,4 +124,51 @@ void main() {
     expect(run.lastEffects, isEmpty);
     expect(c.read(avatarPresentationProvider), AvatarPresentationState.listening);
   });
+
+  // T1.1 — the NESTED-scope locking test (the "Step 0 / 0" bug). The harness
+  // mounts the production shell inside a keyed CHILD ProviderScope that overrides
+  // `sessionScenarioProvider` (main_lab.dart:197-204). In Riverpod 2.6.1 a
+  // provider observes a nested override only if it declares `dependencies` on the
+  // overridden provider, so it re-creates inside the child scope. Without the
+  // `dependencies:` declarations `sessionRunProvider` roots in the PARENT scope,
+  // reads the DEFAULT empty scenario, and reports `total: 0`. The existing
+  // flat-container tests above never exercise re-scoping (they override on a flat
+  // container), so this is the locking test that fails today.
+  test('a nested scenario override yields a non-empty run (re-scoped)', () {
+    final List<InboundFrame> frames = _offlineAcceptanceFrames();
+
+    // A root container carrying the injected clock/id seams and the DEFAULT
+    // (empty) scenario — modelling the harness top-level ProviderScope.
+    final ProviderContainer root = ProviderContainer(
+      overrides: <Override>[
+        clockProvider.overrideWithValue(VirtualClock()),
+        idSourceProvider.overrideWithValue(DeterministicIdSource()),
+      ],
+    );
+    addTearDown(root.dispose);
+
+    // The nested keyed demo scope: it overrides ONLY the fixture-replay seam,
+    // exactly as `_LabHomeState.build` does.
+    final ProviderContainer child = ProviderContainer(
+      parent: root,
+      overrides: <Override>[
+        sessionScenarioProvider.overrideWithValue(frames),
+      ],
+    );
+    addTearDown(child.dispose);
+
+    // The run must re-scope into the child and observe the override — not resolve
+    // the parent's empty default to `total: 0`.
+    expect(child.read(sessionRunProvider).total, frames.length);
+
+    // And the derived avatar presentation must derive from THAT overridden run,
+    // not from a parent-rooted empty run.
+    final SessionNotifier notifier = child.read(sessionRunProvider.notifier);
+    notifier.stepAll();
+    expect(
+      child.read(avatarPresentationProvider),
+      deriveAvatarState(child.read(sessionRunProvider).viewState),
+    );
+    expect(child.read(sessionRunProvider).cursor, frames.length);
+  });
 }

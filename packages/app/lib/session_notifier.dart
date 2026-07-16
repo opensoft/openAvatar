@@ -155,13 +155,30 @@ class SessionNotifier extends Notifier<SessionRun> {
 }
 
 /// THE single thin Notifier binding (locked decision 2).
+///
+/// Declares `dependencies: [sessionScenarioProvider]` so the Notifier
+/// RE-CREATES inside a nested `ProviderScope` that overrides the fixture-replay
+/// seam (the XF_LAB harness demo scope, `main_lab.dart:197-204`) and observes
+/// that override rather than rooting in the top-level scope and reading the
+/// DEFAULT empty scenario (the "Step 0 / 0" bug). Inert in production
+/// (`main.dart` mounts a root-only scope with no overrides, so scoping never
+/// triggers) — the seam invariant "provider overrides ARE the seam" is
+/// preserved at the declaration site.
 final NotifierProvider<SessionNotifier, SessionRun> sessionRunProvider =
-    NotifierProvider<SessionNotifier, SessionRun>(SessionNotifier.new);
+    NotifierProvider<SessionNotifier, SessionRun>(
+  SessionNotifier.new,
+  dependencies: <ProviderOrFamily>[sessionScenarioProvider],
+);
 
 /// The DERIVED avatar presentation state — the pure selector over the folded
 /// view-state (presentation is derived from authority; the renderer sees no
 /// kernel state). Recomputes as the run advances.
+///
+/// Declares `dependencies: [sessionRunProvider]` so it, too, re-creates inside
+/// the nested demo scope and derives from the RE-SCOPED run — otherwise it would
+/// resolve the root-rooted (empty) run even after the run itself re-scopes.
 final Provider<AvatarPresentationState> avatarPresentationProvider =
     Provider<AvatarPresentationState>(
   (Ref ref) => deriveAvatarState(ref.watch(sessionRunProvider).viewState),
+  dependencies: <ProviderOrFamily>[sessionRunProvider],
 );
