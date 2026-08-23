@@ -8,15 +8,20 @@ resolution: workspace
 environment:
   sdk: ^3.12.0
 
+dependencies:
+  # Exact-pinned (bench law): the profile-bundle loader parses bundle YAML on
+  # the lib/ RUNTIME surface, so a dev-dep no longer suffices (research R1).
+  # Dev/tool consumers unchanged: the Workiva-spike replay harness (T009) and
+  # the single fixture loader (T024) also parse the vendored conformance
+  # suite / pin descriptors from YAML. Pure Dart, deterministic, no forbidden
+  # APIs — safe in a pure package. Already the resolved transitive version in
+  # the shared root lockfile, so promoting it to a direct dep does not move
+  # the lock.
+  yaml: 3.1.3
+
 dev_dependencies:
   lints: ^5.0.0
   test: ^1.25.0
-  # Exact-pinned (bench law): the Workiva-spike replay harness (T009) and the
-  # single fixture loader (T024) parse the vendored conformance suite / pin
-  # descriptors from YAML. Pure Dart, deterministic, no forbidden APIs — safe in
-  # a pure package. Already the resolved transitive version in the shared root
-  # lockfile, so promoting it to a direct dep does not move the lock.
-  yaml: 3.1.3
   # Exact-pinned (bench law): sync_contracts.dart (T011) computes the per-file
   # SHA-256 digests it bakes into contract_pin.yaml. crypto is pure Dart,
   # deterministic, uses no forbidden non-deterministic API, and is already the

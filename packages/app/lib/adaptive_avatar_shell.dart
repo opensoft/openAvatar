@@ -50,8 +50,12 @@ library;
 
 import 'package:flutter/services.dart'
     show KeyDownEvent, KeyEvent, LogicalKeyboardKey;
+// TraversalEdgeBehavior / FocusScope / FocusScopeNode (the declared-controls
+// keyboard-edge scope, T016/FR-009) ship with flutter/widgets.
 import 'package:flutter/widgets.dart';
 
+import 'package:avc_contracts/avc_contracts.dart'
+    show ProfilePresentationMode, StandardControl;
 import 'package:avc_session/avc_session.dart'
     show
         AvatarPresentationState,
@@ -66,6 +70,7 @@ import 'package:ui_kit/effect_bound_confirmation.dart'
     show ConfirmationEffect, EffectBoundConfirmation;
 
 import 'package:app/authority_status_strip.dart';
+import 'package:app/avatar_profile.dart' show presentationModeOf;
 import 'package:app/localization/pseudo_locale.dart';
 import 'package:app/presentation_mode.dart';
 
@@ -161,6 +166,11 @@ class AdaptiveAvatarShell extends StatefulWidget {
     this.persona,
     this.avatar = const LightweightPortraitAvatar(),
     this.reducedMotion = false,
+    this.profilePersona,
+    this.profileHandoffRoles,
+    this.profileStandardControls,
+    this.profileSupportedEmphases,
+    this.profileA11yToggleSeeds,
   });
 
   /// The normalized view-state the shell renders (data-model §4) — read-only.
@@ -178,6 +188,46 @@ class AdaptiveAvatarShell extends StatefulWidget {
   /// ORed with `MediaQuery.disableAnimations` and the reduced-motion toggle.
   final bool reducedMotion;
 
+  // --- T016/T017/T019 domain-profile seam (data-model §5; US1) ---------------
+  //
+  // All five parameters are OPTIONAL and default null ⇒ BYTE-IDENTICAL naked
+  // rendering (FR-002 zero-regression law): every profile-derived region
+  // falls back to exactly today's chrome when its parameter is absent.
+
+  /// The RESOLVED persona identity from the loaded bundle's catalog entry
+  /// (FR-007), already converted to the app-layer type by the caller. Rendered
+  /// with today's continuity guarantees — keyed `persona:<id>`, display name
+  /// as visible text, surviving emphasis switches. Takes precedence over the
+  /// replay-sourced [persona] when both are supplied (a loaded bundle is the
+  /// distribution's declared identity).
+  final SessionPersona? profilePersona;
+
+  /// The DECLARED patient-facing handoff roles (FR-008), rendered verbatim in
+  /// DECLARED order inside the `handoff_settings` region. Null ⇒ today's fixed
+  /// panel; present-empty ⇒ curated-empty panel (the escalation-only target
+  /// vocabulary can never appear here — it is not part of the consumed subset).
+  final List<String>? profileHandoffRoles;
+
+  /// The DECLARED standard controls (FR-009). Implemented entries render
+  /// enabled + keyboard-operable, keyed `profile_control:<id>`; unimplemented
+  /// entries render DISABLED-with-explanation (their exact
+  /// `fallbackExplanation` as visible text), perform no action on tap, and
+  /// never take focus between working controls. Null ⇒ today's fixed bar.
+  final List<StandardControl>? profileStandardControls;
+
+  /// The DECLARED emphasis-switcher allowlist (FR-006; clarify R2), offered in
+  /// DECLARED order. Null ⇒ the full neutral set (`PresentationMode.values`).
+  /// Presentation-only: an emphasis switch never touches authority.
+  final List<ProfilePresentationMode>? profileSupportedEmphases;
+
+  /// STARTING values for the EXISTING a11y toggles (T019 — research R6
+  /// ONE-source law), keyed by the `kA11yToggleFlags` vocabulary; derived by
+  /// the caller via `a11yToggleSeedsOf`. Consumed as initial toggle state only
+  /// — user toggles keep working unchanged, including below the seeded
+  /// baseline (no clamp, no reversion; FR-012 sovereignty). Null/absent keys ⇒
+  /// today's all-off start.
+  final Map<String, bool>? profileA11yToggleSeeds;
+
   @override
   State<AdaptiveAvatarShell> createState() => _AdaptiveAvatarShellState();
 }
@@ -190,9 +240,27 @@ class _AdaptiveAvatarShellState extends State<AdaptiveAvatarShell> {
 
   /// The client-local a11y toggle flags (text_only / reduced_motion /
   /// high_contrast / pseudo_locale). Presentation flags only — never authority.
-  final Map<String, bool> _toggles = <String, bool>{
-    for (final String f in kA11yToggleFlags) f: false,
-  };
+  ///
+  /// T019 ONE-source seeding: the STARTING values come from
+  /// [AdaptiveAvatarShell.profileA11yToggleSeeds] when a bundle declares an
+  /// accessibility baseline — behind these SAME flags, never a parallel
+  /// channel. Absent seeds default to today's all-off start; user toggles keep
+  /// working unchanged afterwards (FR-012 sovereignty).
+  late final Map<String, bool> _toggles;
+
+  /// Stable focus nodes for the DECLARED standard controls' IMPLEMENTED
+  /// entries (T016), keyed by control id. Unimplemented entries are rendered
+  /// disabled WITHOUT a node, so they can never take focus between working
+  /// controls (FR-009). Owned here so they survive rebuilds and are disposed.
+  late final Map<String, FocusNode> _profileControlFocusNodes;
+
+  /// The keyboard-edge SCOPE of the declared-controls row (T016 — FR-009):
+  /// mounted ONLY when a bundle declares controls. `TraversalEdgeBehavior.stop`
+  /// parks Tab on the row's edge working control instead of cycling the whole
+  /// chrome, so a Tab walk visits exactly the working controls in DECLARED
+  /// order and the disabled entries can never reappear between them. Null in
+  /// naked mode ⇒ today's focus behavior byte-identical.
+  late final FocusScopeNode? _profileControlsScope;
 
   /// Stable focus nodes for the mode controls (one per mode). Owned here so a
   /// mode switch preserves the focused control (FR-024) across the rebuild.
@@ -212,6 +280,21 @@ class _AdaptiveAvatarShellState extends State<AdaptiveAvatarShell> {
   void initState() {
     super.initState();
     _mode = widget.viewState.presentationMode;
+    _toggles = <String, bool>{
+      for (final String f in kA11yToggleFlags)
+        f: widget.profileA11yToggleSeeds?[f] ?? false,
+    };
+    _profileControlFocusNodes = <String, FocusNode>{
+      for (final StandardControl c in widget.profileStandardControls ??
+          const <StandardControl>[])
+        if (c.implemented) c.id: FocusNode(debugLabel: 'profile_control:${c.id}'),
+    };
+    _profileControlsScope = widget.profileStandardControls == null
+        ? null
+        : FocusScopeNode(
+            debugLabel: 'profile_controls_scope',
+            traversalEdgeBehavior: TraversalEdgeBehavior.stop,
+          );
     _modeFocusNodes = <FocusNode>[
       for (final PresentationMode m in PresentationMode.values)
         FocusNode(debugLabel: 'set_mode:${m.name}'),
@@ -230,6 +313,10 @@ class _AdaptiveAvatarShellState extends State<AdaptiveAvatarShell> {
     for (final FocusNode node in _modeFocusNodes) {
       node.dispose();
     }
+    for (final FocusNode node in _profileControlFocusNodes.values) {
+      node.dispose();
+    }
+    _profileControlsScope?.dispose();
     _statusAnchor.dispose();
     for (final FocusNode node in _regionAnchors.values) {
       node.dispose();
@@ -279,6 +366,23 @@ class _AdaptiveAvatarShellState extends State<AdaptiveAvatarShell> {
       reducedMotion: reducedMotion,
     );
     final ModeEmphasis emphasis = emphasisFor(_mode);
+
+    // --- T016/T017 profile-derived surfaces (null ⇒ byte-identical today) ---
+    // The rendered persona identity: the bundle-resolved entry wins when a
+    // profile is loaded; the replay-sourced channel otherwise (unchanged).
+    final SessionPersona? persona = widget.profilePersona ?? widget.persona;
+    // The emphasis-switcher OFFER SET (FR-006; clarify R2): exactly the
+    // declared supported emphases in DECLARED order when loaded; the FULL
+    // neutral set otherwise. Presentation-only — never an authority axis.
+    final List<PresentationMode> offeredModes = <PresentationMode>[
+      ...(widget.profileSupportedEmphases == null
+          ? PresentationMode.values
+          : <PresentationMode>[
+              for (final ProfilePresentationMode m
+                  in widget.profileSupportedEmphases!)
+                presentationModeOf(m),
+            ]),
+    ];
 
     return Directionality(
       textDirection: TextDirection.ltr,
@@ -338,9 +442,10 @@ class _AdaptiveAvatarShellState extends State<AdaptiveAvatarShell> {
                           // --- Client-local mode controls + session info --------
                           _ShellChrome(
                             activeMode: _mode,
+                            offeredModes: offeredModes,
                             modeFocusNodes: _modeFocusNodes,
                             onSetMode: _setMode,
-                            persona: widget.persona,
+                            persona: persona,
                             stateRevision: vs.stateRevision,
                             lastEventSequence: vs.lastEventSequence,
                           ),
@@ -397,6 +502,9 @@ class _AdaptiveAvatarShellState extends State<AdaptiveAvatarShell> {
                               commandResults: vs.commandResults,
                               pendingConfirmation: vs.pendingConfirmation,
                               confirmationReturnFocus: _confirmationReturnFocus,
+                              standardControls: widget.profileStandardControls,
+                              controlFocusNodes: _profileControlFocusNodes,
+                              controlsScope: _profileControlsScope,
                               tr: tr,
                             ),
                           ),
@@ -406,12 +514,25 @@ class _AdaptiveAvatarShellState extends State<AdaptiveAvatarShell> {
                             emphasis: emphasis.of(ShellRegion.handoffSettings),
                             anchor: _regionAnchors[ShellRegion.handoffSettings]!,
                             order: 70,
-                            child: _LabelledPanel(
-                              title: tr('Handoff / Settings'),
-                              body: tr(vs.handoff
-                                  ? 'Handoff in progress'
-                                  : 'Settings'),
-                            ),
+                            child: widget.profileHandoffRoles == null
+                                // Naked mode (or omitted declaration, FR-013):
+                                // EXACTLY today's fixed panel.
+                                ? _LabelledPanel(
+                                    title: tr('Handoff / Settings'),
+                                    body: tr(vs.handoff
+                                        ? 'Handoff in progress'
+                                        : 'Settings'),
+                                  )
+                                // Loaded bundle declares the patient-facing
+                                // roles (FR-008): rendered VERBATIM in
+                                // DECLARED order. Escalation-only targets can
+                                // never appear — they are not part of the
+                                // consumed subset this seam receives.
+                                : _HandoffRolesPanel(
+                                    roles: widget.profileHandoffRoles!,
+                                    handoffInProgress: vs.handoff,
+                                    tr: tr,
+                                  ),
                           ),
                         ],
                       ),
@@ -518,6 +639,7 @@ class _A11yToggleBar extends StatelessWidget {
 class _ShellChrome extends StatelessWidget {
   const _ShellChrome({
     required this.activeMode,
+    required this.offeredModes,
     required this.modeFocusNodes,
     required this.onSetMode,
     required this.persona,
@@ -526,6 +648,13 @@ class _ShellChrome extends StatelessWidget {
   });
 
   final PresentationMode activeMode;
+
+  /// The emphasis-switcher offer set, in render/traversal order: exactly the
+  /// declared supported emphases in DECLARED order when a bundle loads
+  /// (curation allowlist — FR-006; clarify R2), or the full neutral set in
+  /// naked mode. An emphasis switch is client-local emphasis ONLY.
+  final List<PresentationMode> offeredModes;
+
   final List<FocusNode> modeFocusNodes;
   final void Function(PresentationMode) onSetMode;
   final SessionPersona? persona;
@@ -545,14 +674,14 @@ class _ShellChrome extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: <Widget>[
-              for (final PresentationMode mode in PresentationMode.values)
+              for (int i = 0; i < offeredModes.length; i++)
                 FocusTraversalOrder(
-                  order: NumericFocusOrder(10.0 + mode.index),
+                  order: NumericFocusOrder(10.0 + i),
                   child: _ModeButton(
-                    mode: mode,
-                    active: mode == activeMode,
-                    focusNode: modeFocusNodes[mode.index],
-                    onActivate: () => onSetMode(mode),
+                    mode: offeredModes[i],
+                    active: offeredModes[i] == activeMode,
+                    focusNode: modeFocusNodes[offeredModes[i].index],
+                    onActivate: () => onSetMode(offeredModes[i]),
                   ),
                 ),
             ],
@@ -923,6 +1052,9 @@ class _ActionBar extends StatelessWidget {
     required this.commandResults,
     required this.pendingConfirmation,
     required this.confirmationReturnFocus,
+    this.standardControls,
+    this.controlFocusNodes = const <String, FocusNode>{},
+    this.controlsScope,
     required this.tr,
   });
 
@@ -931,6 +1063,22 @@ class _ActionBar extends StatelessWidget {
   final List<Object?> commandResults;
   final Map<String, Object?>? pendingConfirmation;
   final FocusNode confirmationReturnFocus;
+
+  /// The DECLARED standard controls (T016 — FR-009), or null for today's fixed
+  /// bar. Rendered in DECLARED order beneath the event-driven governed-action
+  /// projections: implemented entries enabled + keyboard-operable; others
+  /// disabled-with-explanation.
+  final List<StandardControl>? standardControls;
+
+  /// The shell-owned focus nodes for the IMPLEMENTED control ids (see
+  /// [_AdaptiveAvatarShellState._profileControlFocusNodes]).
+  final Map<String, FocusNode> controlFocusNodes;
+
+  /// The keyboard-edge scope of the declared-controls row (see
+  /// [_AdaptiveAvatarShellState._profileControlsScope]); null ⇒ no scope is
+  /// mounted (naked mode).
+  final FocusScopeNode? controlsScope;
+
   final String Function(String) tr;
 
   @override
@@ -1015,8 +1163,238 @@ class _ActionBar extends StatelessWidget {
               onAnnounce: (_) {},
             ),
           ),
+        // --- DECLARED standard controls (T016 — FR-009) ----------------------
+        // Rendered only when a bundle loads and declares the block; every
+        // declared entry renders in DECLARED order (never-silently-missing):
+        // implemented ⇒ enabled + keyboard-operable; unimplemented ⇒ DISABLED
+        // with its exact fallback explanation visible, tap-inert, and outside
+        // the working controls' focus order. The row lives in its OWN
+        // keyboard-edge scope (`TraversalEdgeBehavior.stop`) so Tab parks on
+        // its edge working control — a walk visits exactly the declared
+        // working set in declared order, and disabled entries can never
+        // reappear between them.
+        if (standardControls != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            // The row's OWN keyboard-edge scope (`TraversalEdgeBehavior.stop`,
+            // see [_AdaptiveAvatarShellState._profileControlsScope]): once Tab
+            // enters the declared set, it visits exactly the working entries
+            // in declared order and PARKS on the edge control instead of
+            // cycling the surrounding chrome — disabled entries can never
+            // reappear between working ones.
+            child: FocusScope(
+              node: controlsScope,
+              child: Column(
+                key: const ValueKey<String>('profile_controls'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    tr('Declared controls'),
+                    style:
+                        const TextStyle(fontSize: 12, color: Color(0xFF8FA0BC)),
+                  ),
+                  const SizedBox(height: 6),
+                  for (int i = 0; i < standardControls!.length; i++)
+                    if (!standardControls![i].implemented)
+                      _ProfileControl(
+                        control: standardControls![i],
+                        focusNode: null,
+                        tr: tr,
+                      )
+                    else
+                      FocusTraversalOrder(
+                        order: NumericFocusOrder(80.0 + i),
+                        child: _ProfileControl(
+                          control: standardControls![i],
+                          focusNode: controlFocusNodes[standardControls![i].id],
+                          tr: tr,
+                        ),
+                      ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
+    );
+  }
+}
+
+/// One DECLARED standard-control entry (T016 — FR-009; US1 scenario 4), keyed
+/// `ValueKey<String>('profile_control:<id>')`.
+///
+/// IMPLEMENTED ([StandardControl.implemented]): rendered ENABLED — the
+/// semantics node carries `hasEnabledState` + `isEnabled` — keyboard-operable
+/// via Enter/Space with a shell-owned stable node, and visibly focused per the
+/// toggle convention.
+///
+/// UNIMPLEMENTED: rendered VISIBLY DISABLED (`hasEnabledState` on,
+/// `isEnabled` off) showing its EXACT [StandardControl.fallbackExplanation] as
+/// standalone visible text, performing NO action on tap, and carrying NO focus
+/// node so it never disturbs the traversal order of working controls
+/// (disabled-with-explanation, never silently missing, never falsely enabled).
+class _ProfileControl extends StatelessWidget {
+  const _ProfileControl({
+    required this.control,
+    required this.focusNode,
+    required this.tr,
+  });
+
+  final StandardControl control;
+  final FocusNode? focusNode;
+  final String Function(String) tr;
+
+  Widget _row(BuildContext context, bool focused) {
+    final bool implemented = control.implemented;
+    return GestureDetector(
+      // No `onTap` when unimplemented: the entry performs NOTHING on tap
+      // (a disabled entry is inert, not a hidden action).
+      onTap: implemented ? () {} : null,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: implemented ? const Color(0xFF243247) : const Color(0xFF1B212D),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: focused
+                ? const Color(0xFF6FA8FF)
+                : (implemented
+                    ? const Color(0xFF3D5A86)
+                    : const Color(0xFF2C3547)),
+            // A VISIBLE focus indicator (thicker border), per convention.
+            width: focused ? 2 : 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              // The declared id as the label (an identifier — rendered
+              // verbatim, never localized).
+              '${implemented ? '' : '[disabled] '}${control.id}',
+              style: TextStyle(
+                fontSize: 13,
+                color: implemented
+                    ? const Color(0xFFE6ECF6)
+                    : const Color(0xFF7E8CA6),
+                decoration: TextDecoration.none,
+              ),
+            ),
+            if (!implemented)
+              Text(
+                // The EXACT fallback explanation, standalone and verbatim
+                // (find.text-exact per the seam contract).
+                control.fallbackExplanation,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Color(0xFF9FB0CC),
+                  decoration: TextDecoration.none,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool implemented = control.implemented;
+
+    if (!implemented) {
+      return Semantics(
+        key: ValueKey<String>('profile_control:${control.id}'),
+        container: true,
+        button: true,
+        enabled: false,
+        label: control.id,
+        // NO Focus wrapper: an unimplemented entry never takes focus between
+        // working controls (FR-009 traversal-order assertion).
+        child: _row(context, false),
+      );
+    }
+
+    // Keyboard-operable (FR-027 posture): Enter/Space activates, mirroring the
+    // mode-button convention. Activation performs the client-local control
+    // gesture only — it emits no authoritative event from this read-only
+    // surface (the command-submit path rides the session transport seam).
+    return Semantics(
+      key: ValueKey<String>('profile_control:${control.id}'),
+      container: true,
+      button: true,
+      enabled: true,
+      label: control.id,
+      child: Focus(
+        focusNode: focusNode,
+        onKeyEvent: (FocusNode node, KeyEvent event) {
+          if (event is KeyDownEvent &&
+              (event.logicalKey == LogicalKeyboardKey.enter ||
+                  event.logicalKey == LogicalKeyboardKey.space)) {
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Builder(
+          builder: (BuildContext innerContext) =>
+              _row(innerContext, Focus.of(innerContext).hasFocus),
+        ),
+      ),
+    );
+  }
+}
+
+/// The `handoff_settings` region content when a loaded bundle DECLARES its
+/// patient-facing roles (T016 — FR-008): the roles rendered VERBATIM, one row
+/// each, in DECLARED order (deterministic render order = declared order). The
+/// escalation-only target vocabulary can never appear here by construction —
+/// it is not part of the consumed subset this seam receives (schema-paths M-4).
+class _HandoffRolesPanel extends StatelessWidget {
+  const _HandoffRolesPanel({
+    required this.roles,
+    required this.handoffInProgress,
+    required this.tr,
+  });
+
+  final List<String> roles;
+  final bool handoffInProgress;
+  final String Function(String) tr;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(
+          tr('Handoff / Settings'),
+          style: const TextStyle(fontSize: 13, color: Color(0xFF8FA0BC)),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          tr(handoffInProgress ? 'Handoff in progress' : 'Settings'),
+          style: const TextStyle(fontSize: 14, color: Color(0xFFE6ECF6)),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          tr('Offered handoff roles'),
+          style: const TextStyle(fontSize: 12, color: Color(0xFF8FA0BC)),
+        ),
+        // A present-empty declaration renders EXACTLY zero rows — curated
+        // emptiness (FR-008/FR-013); absent rows are the declaration's intent.
+        for (final String role in roles)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              role,
+              key: ValueKey<String>('handoff_role:$role'),
+              style: const TextStyle(fontSize: 14, color: Color(0xFFE6ECF6)),
+            ),
+          ),
+      ],
     );
   }
 }

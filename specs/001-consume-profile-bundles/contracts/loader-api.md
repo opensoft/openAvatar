@@ -28,10 +28,10 @@ AvatarProfileConfig loadProfileBundle({
 |---|---|
 | `ProfileParseError` | profile/catalog bytes fail YAML parse or wrong top-level shape |
 | `ProfileMissingFieldError` | schema-required consumed key missing/ill-typed |
-| `ProfileUnknownValueError` | unknown enum/kind; start emphasis outside declared set; start emphasis outside client vocabulary |
+| `ProfileUnknownValueError` | unknown enum/kind; start emphasis outside declared set; start emphasis outside client vocabulary; empty supported-modes set (start ∉ ∅ — per tasks T006/T009, post-analyze H1) |
 | `ProfileDanglingReferenceError` | catalog_locator file not among `catalogs` keys |
 | `ProfileUnresolvedPersonaError` | id/version not found in the referenced catalog |
-| `ProfileInvalidValueError` | tightening-law violation incl. weakening accessibility seed; empty supported-modes set |
+| `ProfileInvalidValueError` | tightening-law violation incl. weakening accessibility seed |
 
 Every error message names the offending locator/key/value and the accepted
 vocabulary where applicable (SC-003 human-readable requirement).

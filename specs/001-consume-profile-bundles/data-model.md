@@ -91,6 +91,30 @@ Pure function of arguments (FR-004): same bytes in ⇒ deeply-equal config or
 identical typed error out; no clock/random/network/vendored reads. Asset IO
 is NOT here (import-split law) — see §5.
 
+**Capability tables — effective full signature (amendment for clarify R3/R4
+demonstrability):**
+
+```dart
+AvatarProfileConfig loadProfileBundle({
+  required String profileYaml,
+  required Map<String, String> catalogs, // locator → catalog bytes (decoded)
+  required Set<String> implementedControlIds, // implemented control ids
+  Set<ProfilePresentationMode>? performableEmphases, // null ⇒ all three
+  Map<AccessibilityFlag, bool>? neutralA11yDefaults, // null ⇒ all false
+});
+```
+
+- `performableEmphases` (null ⇒ ALL three enum members performable — today's
+  client implements the full vocabulary): a declared STARTING emphasis outside
+  this set is fatal under the unknown-initial-emphasis class; non-starting
+  declarations outside it become disabled-with-explanation switcher entries.
+- `neutralA11yDefaults` (null ⇒ every flag's neutral default is `false`, the
+  schema defaults — the tightening guard is then vacuous-but-correct): a seed
+  strictly below the given neutral default is fatal invalid-input (FR-012).
+- Both parameters exist so the failure classes are DEMONSTRABLE today (SC-003
+  via T008's `neg-unperformable-start-emphasis` / `neg-weakening-a11y-seed`
+  fixtures) without waiting for real vocabulary drift.
+
 ## 4. State transitions
 
 None. This feature introduces NO session state machine changes: the reducer,

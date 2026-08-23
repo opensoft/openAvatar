@@ -4,6 +4,11 @@
 #
 # Locked-stack runtime deps (Riverpod 2, go_router) are added in the phases that
 # introduce them (US1+); Phase 1 keeps this package a minimal Flutter skeleton.
+#
+# Profile-bundle overlay convention: a DISTRIBUTION of this client declares
+# assets/profile/ in ITS overlaid pubspec; this neutral client ships NO such
+# directory (an absent bundle is valid naked mode). Normative text:
+# specs/001-consume-profile-bundles/contracts/bundle-layout.md.
 name: app
 publish_to: none
 resolution: workspace

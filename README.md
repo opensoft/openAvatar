@@ -33,3 +33,11 @@ openAvatar version and carries its branding, its avatar-first-ui profile
 bundle, and its deployment overlay — no divergent client code. A domain
 need a profile cannot express is an upstream change to openAvatar (or to
 the standard), not a fork. Upgrades are a pin bump.
+
+The profile-bundle consumption path is real today: a distribution declares
+`assets/profile/` (profile document plus every persona catalog it references)
+in ITS overlaid pubspec, and the loader consumes it read-only at boot.
+ABSENT means naked mode — today's defaults, warning-free. PRESENT-but-invalid
+means a fail-closed loud startup failure — nothing applied, no silent
+fallback. Normative layout:
+`specs/001-consume-profile-bundles/contracts/bundle-layout.md`.

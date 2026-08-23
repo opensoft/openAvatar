@@ -13,4 +13,7 @@ library;
 
 export 'envelopes/envelopes.dart';
 export 'fixtures/fixtures.dart';
+export 'profiles/profile_bundle_loader.dart';
+export 'profiles/profile_config.dart';
+export 'profiles/profile_load_error.dart';
 export 'registries/registries.dart';
