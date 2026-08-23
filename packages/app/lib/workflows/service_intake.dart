@@ -21,14 +21,14 @@
 //     (T095). Desktop may opt in; web offline drafts stay a closed default
 //     REGARDLESS.
 //
-// BLOCKED-on-P7 (recorded, never silently green, never self-served): the intake
-// BREADTH the P2 acceptance map names beyond the landed seeds — the happy path,
-// ask-only-the-gap, the AVC-06 supersede correction, and decline/withdraw — needs
-// the P7 intake-set-remainder fixtures, which are DRAFTED for factory handoff in
-// T065 and are NOT yet landed. Those paths are intentionally NOT implemented here
-// (see the TODO(P7) marker below sanctioned by tasks.md T063/T065). This surface
-// adds no new impl beyond the reducer's existing invariants (T036) + the closed-
-// default policy (T095).
+// LANDED INTAKE BREADTH (resolved from the former BLOCKED-on-P7 marker;
+// honest bookkeeping — tasks.md T029 / research R9): the full intake set the P2
+// acceptance map names — the happy path, ask-only-the-gap, the idempotency-keyed
+// conflict, the AVC-06 supersede correction, and decline/withdraw — is covered by
+// the five intake-* deterministic seeds VENDORED at contract-v1.12 and folded by
+// the additive `gate-intake-conformance` CI gate. This surface adds no new impl
+// beyond the reducer's existing invariants (T036) + the closed-default policy
+// (T095).
 //
 // Pure Dart projection over an already-computed view-state (no clock/entropy/
 // network); the async `submitGovernedIntent` only awaits the injected sink.
@@ -90,9 +90,9 @@ final class ServiceIntakeWorkflow {
     return sink.submit(command);
   }
 
-  // TODO(P7): the intake BREADTH beyond the landed seeds — happy path,
-  // ask-only-the-gap, AVC-06 supersede correction, decline/withdraw — is BLOCKED
-  // on the P7 intake-set-remainder fixtures (drafted for factory handoff in T065;
-  // never self-served). Sanctioned by tasks.md T063/T065; implement when P7 lands
-  // upstream and the pin is re-synced (change task 9.3).
+  // LANDED (resolved TODO(P7); tasks.md T029 / research R9): the five intake-*
+  // seeds — happy path, ask-only-the-gap, idempotency-keyed conflict, AVC-06
+  // supersede correction, decline/withdraw — are VENDORED at contract-v1.12 and
+  // folded by `gate-intake-conformance`. This surface keeps re-deriving authority
+  // from the view-state above; it decides nothing.
 }

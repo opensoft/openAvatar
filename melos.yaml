@@ -83,6 +83,15 @@ scripts:
       platform-agnostic. (release_pin_cases are gate ii / verify_pin, not here.)
     run: dart run packages/avc_contracts/tool/schema_conformance.dart
 
+  gate-profile-loader:
+    description: >
+      Additive offline conformance replay of the profile-bundle loader (T026,
+      feature 001-consume-profile-bundles): negative classes fire their EXACT
+      typed errors, the happy path deep-equals its expected config, and
+      load-twice determinism holds. Offline, platform-agnostic; exits non-zero
+      on any mismatch.
+    run: dart run packages/avc_contracts/tool/profile_loader_gate.dart
+
   gate-afuv-conformance:
     description: >
       Gate (i) Lane 2 (T021) — replays the TWELVE
@@ -212,6 +221,7 @@ scripts:
       - guard-gen-contracts
       - gate-verify-pin
       - gate-schema-conformance
+      - gate-profile-loader
       - gate-afuv-conformance
       - gate-replay-determinism
       - gate-intake-conformance
@@ -249,6 +259,7 @@ scripts:
       - guard-gen-contracts
       - gate-verify-pin
       - gate-schema-conformance
+      - gate-profile-loader
       - gate-afuv-conformance
       - gate-replay-determinism
       - gate-intake-conformance

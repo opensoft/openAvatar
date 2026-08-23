@@ -1,0 +1,20 @@
+# TEST-LOCAL persona catalog for the happy-path bundle (T008,
+# feature 001-consume-profile-bundles).
+#
+# Shape mirrors the published Medx example catalog
+# (patient-persona-catalog.yaml): kind + schema_version + wrapped
+# catalog.personas[] per specs/001-consume-profile-bundles/schema-paths.md §2.
+# Exactly ONE entry so happy/profile.yaml resolves uniquely; role/status are
+# harmless non-identity extras.
+schema_version: 1
+kind: medx_avatar_persona_catalog
+
+catalog:
+  owner_layer: Test Fixture Hermes
+  selection_allowed: true
+  personas:
+    - id: medx.patient_guide
+      display_name: Patient Guide
+      version: 1
+      role: patient_intake_guide
+      status: draft

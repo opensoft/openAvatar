@@ -1,0 +1,216 @@
+# TEST-LOCAL NEGATIVE FIXTURE (T008, feature 001-consume-profile-bundles).
+# Expected outcome: ProfileParseError — broken YAML syntax never parses.
+# Single mutation vs happy/profile.yaml: presentation_modes flow sequence left UNCLOSED.
+# Everything else is byte-identical to the happy path.
+
+# TEST-LOCAL happy-path fixture (T008, feature 001-consume-profile-bundles).
+#
+# Medx-SHAPED avatar-first-ui profile. Structural shapes copied from the
+# published example pack (xFactories/MedxFactory/examples/patient-workflows/
+# avatar-first-ui/patient-intake-avatar-profile.yaml); values authored here,
+# test-local — the Medx repo is reference material, never a runtime input.
+# Wire names per specs/001-consume-profile-bundles/schema-paths.md
+# (AUTHORITATIVE). Data-only: consumed by T009 loader tests + T026 gate.
+schema_version: 1
+kind: xfactory_avatar_first_ui_profile
+
+profile:
+  id: medx_patient_intake_avatar_first
+  domain_factory_repo: MedxFactory
+  default_implementation_level: L1_audio_first_visual_avatar
+  primary_user_kind: patient
+  primary_subject_kind: patient
+  avatar_required: false
+  conventional_ui_fallback_required: true
+
+authority_boundaries:
+  avatar_is_presentation_only: true
+  workflow_authority_layer: openxFactory
+  policy_authority_layer: Hermes
+  execution_layer: Test Omnigent
+  final_enforcement_layer: clinician_or_accountable_care_team
+
+interaction_surface:
+  primary_region: avatar_stage
+  support_regions:
+    - conversation_rail
+    - context_panel
+    - action_bar
+    - handoff_panel
+    - settings_panel
+  session_states:
+    - idle
+    - preflight
+    - active_conversation
+    - comprehension_or_confirmation_check
+    - handoff_requested
+    - handoff_active
+    - paused
+    - completed
+    - escalated
+  accessibility:
+    captions_required: true
+    keyboard_navigation_required: true
+    reduced_motion_required: true
+    text_only_fallback_required: true
+    language_switch_required_when_multilingual: true
+    comprehension_check_required: true
+
+channels:
+  avatar_rendering:
+    owns:
+      - persona_visual
+      - animation_state
+      - speaking_status
+    must_not_own:
+      - sole_copy_of_domain_state
+      - credential_grants
+      - final_authority_decisions
+  conversation_media:
+    owns:
+      - text_turns
+      - audio_stream
+      - caption_stream
+      - interruption_events
+      - session_lifecycle
+    must_not_own:
+      - domain_policy_decisions
+      - unrestricted_tool_execution
+  workflow_tool:
+    owns:
+      - governed_tool_requests
+      - tool_authorization_checks
+      - domain_workflow_state
+      - approved_tool_results
+    must_not_own:
+      - raw_secret_storage
+      - ungated_external_enforcement
+  governance_supervisor:
+    owns:
+      - policy_monitoring
+      - risk_escalation
+      - blocked_state_detection
+      - audit_event_creation
+    must_not_own:
+      - avatar_persona_selection_without_policy
+      - domain_execution_without_gates
+
+# Capability split exercised by T009/T026: the suite's injected
+# implementedControlIds marks start_session / pause_or_stop_session / captions
+# IMPLEMENTED; switch_persona / switch_language are deliberately UNIMPLEMENTED
+# by this client, so their fallback strings below are loader-REQUIRED (an
+# unimplemented control without fallback ⇒ ProfileMissingFieldError).
+standard_controls:
+  - id: start_session
+    action_class: session
+    required: true
+  - id: pause_or_stop_session
+    action_class: media
+    required: true
+  - id: captions
+    action_class: accessibility
+    required: true
+  - id: switch_persona
+    action_class: preference
+    required: true
+    fallback: expose disabled state with explanation when only one persona is approved
+  - id: switch_language
+    action_class: communication
+    required: true
+    fallback: expose handoff or unsupported-language state
+
+tool_boundaries:
+  allowed_tool_classes:
+    - retrieve_user_preferences
+    - retrieve_approved_context_summary
+    - create_confirmation_record
+    - request_human_handoff
+    - create_supervisor_event
+    - retrieve_non_sensitive_explanation
+  restricted_tool_classes:
+    - final_authority_decision
+    - privileged_external_action
+    - destructive_action
+    - money_movement
+    - care_affecting_action
+    - diagnosis_or_clinical_conclusion
+  approval_required_for:
+    - external_send
+    - external_write
+    - privileged_action
+    - high_risk_recommendation
+
+escalation:
+  handoff_supported: true
+  # escalation-only TARGET `support_operator` is deliberately absent from
+  # handoff.roles below — preserves the observed Medx invariant
+  # handoff.roles ⊆ escalation.handoff_roles with a non-trivial difference.
+  handoff_roles:
+    - clinician
+    - care_team_nurse
+    - accountable_human
+    - support_operator
+  escalation_triggers:
+    - user_requests_human
+    - unsupported_language
+    - repeated_confusion
+    - policy_conflict
+    - high_risk_action_requested
+    - tool_request_denied
+
+traceability:
+  required_refs:
+    - session_id
+    - workflow_id
+    - domain_factory_repo
+    - client_ref
+    - user_or_subject_ref
+    - persona_id
+    - persona_version
+  required_events:
+    - session_started
+    - disclosure_presented
+    - user_turn
+    - avatar_turn
+    - interruption
+    - tool_requested
+    - tool_allowed
+    - tool_denied
+    - handoff_requested
+    - handoff_completed
+    - session_completed
+  transcript_policy: domain_owned_retention_policy_required
+
+persona_reference:
+  # Locator is BUNDLE-RELATIVE and self-contained under test/fixtures/profiles/
+  # (bundle root = this fixtures/profiles/ directory).
+  persona_id: medx.patient_guide
+  version: 1
+  catalog_locator: happy/persona-catalog.yaml
+
+accessibility_baseline:
+  # Deliberate SUBSET of the closed 11-flag vocabulary — omitted flags stay at
+  # neutral defaults (overlay semantics, FR-013). reduced_motion: true matters
+  # for the neg-weakening-a11y-seed comparison via the injected neutral table.
+  reduced_motion: true
+  high_contrast: true
+  captions: true
+
+presentation:
+  # Deliberate SUBSET allowlist — exercises the emphasis-switcher filter
+  # (FR-006): review is NOT declared, so while loaded it must vanish from the
+  # offered set; work is the seeded starting emphasis.
+  surface_default: work
+  presentation_modes: [conversation, work
+
+media:
+  held_answer_state: connecting
+
+handoff:
+  # Patient-facing panel roles — the narrower subset of escalation.handoff_roles
+  # above (handoff.roles ⊆ escalation.handoff_roles).
+  url_carries_no_secret: true
+  roles:
+    - clinician
+    - care_team_nurse
+    - accountable_human

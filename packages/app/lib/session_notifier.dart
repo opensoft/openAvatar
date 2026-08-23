@@ -30,8 +30,12 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:avc_contracts/avc_contracts.dart'
+    show AvatarProfileConfig, ProfilePresentationMode;
 import 'package:avc_session/avc_session.dart';
 import 'package:avc_adapters_fixture/avc_adapters_fixture.dart';
+
+import 'avatar_profile.dart' show avatarProfileProvider, presentationModeOf;
 
 /// The injected monotonic [Clock] seam (deterministic [VirtualClock] by default;
 /// never a wall clock). Overridable — the live binding swaps in behind this exact
@@ -52,8 +56,43 @@ final Provider<List<InboundFrame>> sessionScenarioProvider =
 
 /// The replay's initial authority context (M0 seeds the intake workflow
 /// projection — see `m0InitialSessionState`). Overridable for other scenarios.
+///
+/// T015 (US1; data-model §5): the provider WATCHES [avatarProfileProvider] and
+/// composes the seeded initial state — a config carrying
+/// `presentation.surfaceDefault` ⇒ M0-equivalent construction with that
+/// client-local emphasis seeded via `SessionState.initial(seedMode:)`
+/// (mirroring `m0InitialSessionState`'s copyWith idiom so the authoritative
+/// `workflowProjection` stays `intake`). No config, or a config without a
+/// presentation block (FR-013 overlay semantics) ⇒ EXACTLY today's value.
+/// The seed is PRESENTATION-ONLY (FR-010): it never touches authority.
+///
+/// Declares `dependencies: [avatarProfileProvider]` per the nested-scope
+/// re-creation law (see the documented Step-0/0 note on
+/// [sessionRunProvider]): a nested scope overriding the profile seam
+/// re-creates this provider instead of silently reading the root binding.
 final Provider<SessionState> sessionInitialStateProvider =
-    Provider<SessionState>((Ref ref) => m0InitialSessionState());
+    Provider<SessionState>(
+  (Ref ref) {
+    final AvatarProfileConfig? config = ref.watch(avatarProfileProvider);
+    final ProfilePresentationMode? declaredSeed =
+        config?.presentation?.surfaceDefault;
+    if (declaredSeed == null) {
+      return m0InitialSessionState();
+    }
+    // M0-equivalent construction carrying the profile's starting emphasis:
+    // same listening baseline, same authoritative intake projection — ONLY the
+    // client-local emphasis differs (presentation-only law, FR-010).
+    final SessionState base = SessionState.initial(
+      seedMode: presentationModeOf(declaredSeed),
+    );
+    return base.copyWith(
+      viewState: base.viewState.copyWith(
+        workflowProjection: m0DefaultWorkflowProjection,
+      ),
+    );
+  },
+  dependencies: <ProviderOrFamily>[avatarProfileProvider],
+);
 
 /// The thin Notifier's exposed run — the folded [SessionState] plus the harness
 /// bookkeeping (how many frames applied, of how many, and the [Effect]s the last

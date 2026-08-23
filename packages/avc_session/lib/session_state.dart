@@ -283,8 +283,17 @@ final class SessionState {
 
   /// The M0 initial state — a listening baseline: healthy control, media gate
   /// closed, no fenced cursors advanced, no commands applied, no buffered events.
-  factory SessionState.initial() => const SessionState(
-    viewState: NormalizedViewState(),
+  ///
+  /// [seedMode] optionally seeds the client-local presentation emphasis from a
+  /// loaded domain profile (`profile.surface_default`). Like the emphasis
+  /// itself, it is NEVER an authority axis — it changes emphasis over the same
+  /// regions only, never authority; validation happens upstream at profile
+  /// load, so this parameter simply seeds. Null (the default) preserves the
+  /// byte-exact `conversation` baseline.
+  factory SessionState.initial({PresentationMode? seedMode}) => SessionState(
+    viewState: NormalizedViewState(
+      presentationMode: seedMode ?? PresentationMode.conversation,
+    ),
     lastEventSequence: 0,
     stateRevision: 0,
     sessionEpoch: 0,
