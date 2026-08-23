@@ -28,3 +28,10 @@ doc/api/
 *.iml
 .idea/
 .vscode/
+
+# opencode persona-squad plugin deps — reproducible via `npm install` from
+# the committed .opencode/package.json + package-lock.json.
+.opencode/node_modules/
+
+# OhMyOpenCode session-local state (run continuation, plans scratch)
+.omo/
