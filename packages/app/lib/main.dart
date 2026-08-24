@@ -56,6 +56,8 @@ import 'avatar_profile.dart'
         ProfileBootErrorScreen,
         a11yToggleSeedsOf,
         avatarProfileProvider;
+import 'branding_overlay.dart'
+    show BrandingOverlay, loadBrandingOverlay;
 import 'harness/harness_guard.dart' show kHarnessCompiledIn;
 import 'session_notifier.dart';
 
@@ -81,6 +83,22 @@ const Set<String> _kImplementedControlIds = <String>{
 Future<void> main() async {
   _assertHarnessCompiledOut();
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Branding overlay probe (add-branding-overlay): ABSENT ⇒ today's title;
+  // PRESENT-but-invalid ⇒ fail closed immediately; VALID ⇒ override the
+  // MaterialApp title. Runs BEFORE the profile probe so a branding defect
+  // stops startup before anything else is resolved.
+  var appTitle = 'Avatar Client';
+  try {
+    final String brandingYaml =
+        await rootBundle.loadString('assets/branding/branding.yaml');
+    final BrandingOverlay overlay = loadBrandingOverlay(brandingYaml);
+    appTitle = overlay.appTitle;
+  } on FlutterError catch (e) {
+    if (!_isUnableToLoadAsset(FlutterError(e.message.toString()))) rethrow;
+    // ABSENT branding ⇒ today's title (naked mode for identity).
+  }
+
   final ProfileBootOutcome outcome = await resolveProfileBoot(rootBundle);
   // Debug/lab parity (T028 posture): an INVALID bundle additionally THROWS the
   // typed error in debug builds — developers see the failure fail loud in the
@@ -90,7 +108,7 @@ Future<void> main() async {
     // Fail CLOSED (FR-003): the shell never mounts; nothing from the bundle is
     // applied; one static screen carries headline + full typed detail.
     runApp(MaterialApp(
-      title: 'Avatar Client',
+      title: appTitle,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(fontFamily: kAvatarLabFontFamily, useMaterial3: false),
       home: Scaffold(body: ProfileBootErrorScreen(error: error)),
@@ -107,7 +125,7 @@ Future<void> main() async {
     overrides: config == null
         ? const <Override>[]
         : <Override>[avatarProfileProvider.overrideWithValue(config)],
-    child: const AvatarClientApp(),
+    child: AvatarClientApp(appTitle: appTitle),
   ));
 }
 
@@ -288,12 +306,17 @@ bool _isUnableToLoadAsset(FlutterError e) =>
 /// The production application root — `MaterialApp.router` over the `go_router`
 /// configuration (the exact-pinned production router).
 class AvatarClientApp extends StatelessWidget {
-  const AvatarClientApp({super.key});
+  const AvatarClientApp({super.key, this.appTitle = 'Avatar Client'});
+
+  /// The application title shown in the task switcher / app bar. Defaults to
+  /// the neutral `'Avatar Client'`; overridden when a branding overlay is
+  /// loaded.
+  final String appTitle;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
-      title: 'Avatar Client',
+      title: appTitle,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(fontFamily: kAvatarLabFontFamily, useMaterial3: false),
       routerConfig: buildRouter(),
