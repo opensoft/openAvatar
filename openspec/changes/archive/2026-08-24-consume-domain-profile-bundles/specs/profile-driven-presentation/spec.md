@@ -3,10 +3,10 @@
 ## ADDED Requirements
 
 ### Requirement: Profile seeds the initial presentation mode
-When a profile bundle is loaded, the initial client-local presentation mode
-MUST come from `presentation.surface_default` (validated against
-`presentation_modes`); with no bundle, it MUST remain exactly today's hardcoded
-`conversation`. The presentation mode remains client-local emphasis and MUST
+The initial client-local presentation emphasis MUST come from the profile when
+one is loaded: `presentation.surface_default` seeds it (validated against
+`presentation_modes`); with no bundle, it MUST remain exactly today's
+hardcoded `conversation`. The presentation mode remains client-local emphasis and MUST
 NOT become or alter any authority axis.
 
 #### Scenario: Domain defaults to work mode
@@ -21,10 +21,10 @@ NOT become or alter any authority axis.
   behavior, including every existing golden
 
 ### Requirement: Session persona identity from the resolved profile
-When a profile resolves its `persona_reference` to a catalog entry, the shell
-MUST render that identity as the session persona (`persona_id`,
-`persona_version`, display name) with the same continuity guarantees as today
-(stable `persona:<id>` keying; continuity across mode switches). With no
+The shell MUST render the resolved catalog entry's identity as the session
+persona (`persona_id`, `persona_version`, display name) when the profile
+resolves its `persona_reference`, with the same continuity guarantees as
+today (stable `persona:<id>` keying; continuity across mode switches). With no
 bundle, the shell renders exactly what it renders today. The client MUST NOT
 invent persona identity absent a resolved entry.
 
