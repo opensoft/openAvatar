@@ -167,8 +167,9 @@ What the run proved, in order:
    (`avatar: blocked` never appeared; the strip read `avatar: listening`
    throughout).
 3. **Advanced seeds stay reachable.** Enabling "Advanced (all seeds)" mounted the
-   keyed advanced-seed selector, so the twenty non-intake seeds are behind a
-   toggle rather than deleted.
+   keyed advanced-seed selector — the run asserts the selector's presence; the
+   seeds it exposes are the twenty non-intake members of the twenty-five vendored
+   deterministic seeds, behind a toggle rather than deleted.
 4. **Kiosk renders at its exact declared size with the harness chrome hidden.**
    Switching the viewport to Kiosk produced a surface measuring exactly
    1440.0 × 900.0 logical pixels, and the neutral harness app-bar title
