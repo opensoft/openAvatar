@@ -1,0 +1,33 @@
+schema_version: 1
+kind: medx_avatar_persona_catalog
+
+# LAB-ONLY demo persona catalog — the single entry `profile.yaml`'s
+# `persona_reference` resolves against (change
+# harden-patient-intake-demo-release § 4).
+#
+# The persona id, version and display name live HERE, as bundle DATA, and
+# nowhere in this repository's source: the client MUST NOT invent persona
+# identity, and the neutral repo hardcodes no domain persona or display name
+# (profile-driven-presentation). The shell keys its persona surface
+# `persona:<id>` from this entry and holds it continuous across presentation-mode
+# switches.
+#
+# Shape mirrors the published Medx patient-persona catalog (wrapped
+# `catalog.personas[*]` with required id / display_name / version per
+# specs/001-consume-profile-bundles/schema-paths.md § 2). Values are synthetic
+# demo values for a fixture-replay walkthrough: no tenant, no patient, no
+# credential. EXACTLY ONE entry, so the reference resolves uniquely.
+
+catalog:
+  owner_layer: Medx Domain Hermes
+  selection_allowed: true
+  personas:
+    - id: medx.patient_guide
+      display_name: Patient Guide
+      version: 1
+      role: patient_intake_guide
+      presentation_style: plain_patient_language
+      animation_level: subtle
+      required_disclosure: true
+      impersonation_allowed: false
+      status: demo
