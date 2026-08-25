@@ -23,6 +23,14 @@
 //     its three no-double-apply entries (`command_result:0..2`).
 // It also asserts the non-intake offline-acceptance seed mounts NONE of these
 // surfaces — the axes stay closed/empty, so the released goldens are unaffected.
+
+// VM-ONLY (change harden-patient-intake-demo-release, design D5): this library
+// imports `dart:io`, which does not exist on the browser platforms.
+// `@TestOn('vm')` is evaluated BEFORE a suite is compiled — unlike a tag filter
+// such as `-x golden`, which is applied only AFTER — so the web leg SKIPS this
+// library instead of failing to compile it. Inert on the Linux and Windows VM
+// legs, which run it exactly as they did before.
+@TestOn('vm')
 library;
 
 import 'dart:io';

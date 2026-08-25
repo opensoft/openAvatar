@@ -15,6 +15,15 @@
 // green once `_LabHomeState` memoizes the decorated frames by
 // `(scenario, failureMode)` (T1.4). It arms only because T1.2's `dependencies:`
 // fix makes the nested run live in the first place.
+
+// VM-ONLY (change harden-patient-intake-demo-release, design D5): this library
+// imports `package:app/main_lab.dart`, which imports `dart:io`, which does not
+// exist on the browser platforms. `@TestOn('vm')` is evaluated BEFORE a suite
+// is compiled — unlike a tag filter such as `-x golden`, which is applied only
+// AFTER — so the web leg SKIPS this library instead of failing to compile it.
+// Inert on the Linux and Windows VM legs, which run it exactly as they did
+// before.
+@TestOn('vm')
 library;
 
 import 'package:flutter/material.dart';

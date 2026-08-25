@@ -24,6 +24,14 @@
 // production code is authored here. Touches no clock/entropy/network (the
 // transport owns the injected virtual clock; the barrier sub-tests fold `reduce`
 // directly).
+
+// VM-ONLY (change harden-patient-intake-demo-release, design D5): this library
+// imports `dart:io`, which does not exist on the browser platforms.
+// `@TestOn('vm')` is evaluated BEFORE a suite is compiled — unlike a tag filter
+// such as `-x golden`, which is applied only AFTER — so the web leg SKIPS this
+// library instead of failing to compile it. Inert on the Linux and Windows VM
+// legs, which run it exactly as they did before.
+@TestOn('vm')
 library;
 
 import 'dart:io';

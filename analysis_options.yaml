@@ -1,5 +1,6 @@
-# Workspace-wide analyzer config for the Avatar Client Lab (applies to all six
-# packages via `dart analyze .` from the app root / `melos run analyze`).
+# Workspace-wide analyzer config for the Avatar Client Lab (applies to all seven
+# workspace members — the six product packages plus the dev-only golden_config —
+# via `dart analyze .` from the app root / `melos run analyze`).
 #
 # PURE/FLUTTER IMPORT SPLIT (T005): the analyzer cannot, on its own, express
 # "this specific package must not import package:flutter" — no core lint bans an
