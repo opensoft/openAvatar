@@ -1,9 +1,11 @@
 # Avatar Client Lab — pub-workspace ROOT (locked stack: pub workspaces + thin melos).
 #
 # This root owns the workspace membership and the shared analyzer/lints
-# resolution ONLY. All real code lives in the six member packages. The three
-# PURE packages (avc_contracts, avc_session, avc_adapters_fixture) declare no
-# Flutter dependency; the three FLUTTER packages (avatar_view, ui_kit, app) do.
+# resolution ONLY. All real code lives in the six product member packages. The
+# three PURE packages (avc_contracts, avc_session, avc_adapters_fixture) declare
+# no Flutter dependency; the three FLUTTER packages (avatar_view, ui_kit, app) do.
+# A seventh, DEV-ONLY member (golden_config) carries the shared golden/test
+# bootstrap and its pinned font asset and ships in no product build.
 #
 # The pure/Flutter split is enforced by:
 #   - packages/avc_contracts/tool/import_split_check.dart  (T005 static guard)
@@ -16,7 +18,7 @@ environment:
   # Dart 3.12 (Flutter 3.44.4 stable → Dart 3.12.2), FVM-pinned in .fvmrc.
   sdk: ^3.12.0
 
-# Dart pub workspace — the six member packages resolve together against one
+# Dart pub workspace — the seven member packages resolve together against one
 # shared lockfile (root pubspec.lock is committed for reproducibility).
 workspace:
   - packages/avc_contracts
@@ -25,6 +27,16 @@ workspace:
   - packages/avatar_view
   - packages/ui_kit
   - packages/app
+  # DEV-ONLY seventh member (change harden-patient-intake-demo-release, design
+  # D5): the shared golden/test bootstrap both Flutter packages' auto-discovered
+  # `test/flutter_test_config.dart` files call, plus the pinned font it loads as a
+  # declared asset. It holds no product code, is depended on only as a
+  # dev_dependency, and exists as a MEMBER so the bootstrap is reachable as
+  # `package:golden_config/golden_config.dart` on every platform the CI matrix
+  # compiles for — the repo-root `test_config/` directory it replaced was reached
+  # by a relative import that escaped the consuming package's root and so could
+  # not resolve under the browser platform's `org-dartlang-app:///` rooting.
+  - packages/golden_config
 
 # Shared dev tooling available workspace-wide (single resolution / package_config):
 #   - lints        → package:lints/recommended.yaml in analysis_options.yaml

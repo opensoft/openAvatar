@@ -54,5 +54,13 @@ dependencies:
   yaml: 3.1.3
 
 dev_dependencies:
+  # The SHARED golden/test bootstrap this package's auto-discovered
+  # `test/flutter_test_config.dart` calls (`package:golden_config/golden_config.dart`
+  # — the pinned font + exact comparator, one source for both Flutter packages).
+  # DEV-ONLY: it is never imported from `lib/`, so it ships in no product build.
+  # Workspace sibling; it replaced the repo-root `test_config/` directory whose
+  # relative import could not resolve on the browser platform (change
+  # harden-patient-intake-demo-release, design D5).
+  golden_config: any
   flutter_test:
     sdk: flutter

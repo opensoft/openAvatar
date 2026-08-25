@@ -9,6 +9,14 @@
 // This file is test infrastructure ONLY (no `_test.dart` suffix): it carries no
 // tests itself, just the scripted [AssetBundle] stubs that drive the extracted
 // production boot seam (`resolveProfileBoot`) and the dual-root fixture reader.
+//
+// It imports `dart:io` (the dual-root fixture reader), so every SUITE that imports
+// it is VM-only and carries its OWN library-level `@TestOn('vm')`:
+// boot_hygiene_test.dart, boot_negative_distinctness_test.dart and
+// debug_assert_parity_test.dart (change harden-patient-intake-demo-release, design
+// D5). No selector is placed HERE, deliberately: the test runner reads `@TestOn`
+// only from the suite files it loads, so an annotation on this support library
+// would be inert and would only invite the belief that it protects the web leg.
 library;
 
 import 'dart:io';

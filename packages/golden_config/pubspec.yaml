@@ -1,0 +1,53 @@
+# golden_config — DEV-ONLY workspace member (never published, never shipped in a
+# product build). It carries the ONE shared golden/test bootstrap that BOTH
+# Flutter packages' auto-discovered `test/flutter_test_config.dart` files call, so
+# `packages/app` and `packages/avatar_view` generate their goldens under the
+# IDENTICAL pinned font and binding (locked decision 5) — the property that makes
+# the F3 avatar baselines mutually comparable with VP-01.
+#
+# WHY A PACKAGE (change harden-patient-intake-demo-release, design D5): the
+# bootstrap previously lived at the repo-root `test_config/` directory and was
+# reached from each package by the relative import `../../../test_config/
+# golden_config.dart`. That import escapes the consuming package's root, and under
+# `flutter test --platform chrome` the compiler roots the package at
+# `org-dartlang-app:///`, so the escape is unresolvable and BOTH packages failed to
+# compile before a single test ran. As a workspace member the same single source is
+# reached as `package:golden_config/golden_config.dart`, which resolves identically
+# on every platform the CI matrix compiles for.
+#
+# It holds NO product code and NO test assertions about the product: only the
+# pinned font asset, the family constant, and the font-loading bootstrap.
+name: golden_config
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.12.0
+  flutter: ^3.44.0
+
+dependencies:
+  # The font-loading API (FontLoader) and the asset bundle (rootBundle) live only
+  # in Flutter, so this package DECLARES Flutter rather than borrowing it from the
+  # workspace root (which is what the old root-level file's
+  # `ignore_for_file: depend_on_referenced_packages` was working around).
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  # For this package's own self-test, which proves the pinned font asset is
+  # declared and loadable through `rootBundle`. The self-test also gives
+  # `melos exec --flutter … -- flutter test` a suite to run in this member —
+  # `flutter test` errors in a package with no `test/` directory.
+  flutter_test:
+    sdk: flutter
+
+# The pinned font travels INSIDE the package as a declared asset, so it is loaded
+# through `rootBundle` (available on every platform) instead of `dart:io` `File`
+# (which does not exist on the browser platforms) — the second, independent web
+# blocker fixed by design D5. Consumers read it under the package-scoped key
+# `packages/golden_config/fonts/Roboto-Regular.ttf`; the bytes are the same bytes
+# that lived at `test_config/fonts/` (copied from the Flutter SDK's
+# `material_fonts` cache — Apache-2.0), so no golden baseline moves.
+flutter:
+  assets:
+    - fonts/Roboto-Regular.ttf

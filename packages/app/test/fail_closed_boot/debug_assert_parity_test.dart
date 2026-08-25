@@ -19,6 +19,15 @@
 // asserting-arm test self-guards with `skip: !kDebugMode` in the
 // harness_absent_test.dart convention so a hypothetical release-mode run does
 // not false-fail on a compiled-out assert.
+
+// VM-ONLY (change harden-patient-intake-demo-release, design D5): this library
+// imports `boot_test_support.dart`, which imports `dart:io`, which does not
+// exist on the browser platforms. `@TestOn('vm')` is evaluated BEFORE a suite
+// is compiled — unlike a tag filter such as `-x golden`, which is applied only
+// AFTER — so the web leg SKIPS this library instead of failing to compile it.
+// Inert on the Linux and Windows VM legs, which run it exactly as they did
+// before.
+@TestOn('vm')
 library;
 
 import 'package:flutter/foundation.dart' show kDebugMode;

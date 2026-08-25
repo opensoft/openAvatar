@@ -16,12 +16,19 @@
 //
 // `ui_kit` is a workspace sibling resolved via the shared pub workspace (not a
 // declared `app` dependency — the app wires it at T100/Polish); the goldens
-// borrow its cards the way `test_config/golden_config.dart` borrows
-// `package:flutter`. Test-only borrow.
+// borrow its cards straight through that workspace resolution — hence the
+// single-line ignore below. Test-only borrow.
 //
 // ignore_for_file: depend_on_referenced_packages
 
 @Tags(<String>['golden'])
+// VM-ONLY (change harden-patient-intake-demo-release, design D5): this library
+// imports `dart:io`, which does not exist on the browser platforms.
+// `@TestOn('vm')` is evaluated BEFORE a suite is compiled — unlike a tag filter
+// such as `-x golden`, which is applied only AFTER — so the web leg SKIPS this
+// library instead of failing to compile it. Inert on the Linux and Windows VM
+// legs, which run it exactly as they did before.
+@TestOn('vm')
 library;
 
 import 'dart:io' show Platform;

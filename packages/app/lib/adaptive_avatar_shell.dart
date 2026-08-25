@@ -75,9 +75,9 @@ import 'package:app/localization/pseudo_locale.dart';
 import 'package:app/presentation_mode.dart';
 
 /// The bundled, pinned font family the shell renders text in. The golden harness
-/// (`test_config/golden_config.dart`, T044) loads the matching `.ttf` under this
-/// exact family so text is frame-exact forever (locked decision 5). The real
-/// production app (T088) bundles the same font as an asset.
+/// (`package:golden_config/golden_config.dart`, T044) loads the matching `.ttf`
+/// under this exact family so text is frame-exact forever (locked decision 5).
+/// The real production app (T088) bundles the same font as an asset.
 const String kAvatarLabFontFamily = 'Roboto';
 
 /// The ordered flags of the four production a11y toggles (declared order = focus
