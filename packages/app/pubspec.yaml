@@ -64,3 +64,9 @@ dev_dependencies:
   golden_config: any
   flutter_test:
     sdk: flutter
+  # The real-window walkthrough driver (demo-walkthrough-evidence): launches the
+  # XF_LAB entrypoint on the Linux desktop DEVICE (integration_test/, run via
+  # `flutter test integration_test/... -d linux`) instead of the in-process
+  # widget binding. Dev-only — never in the production import closure.
+  integration_test:
+    sdk: flutter

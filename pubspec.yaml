@@ -63,17 +63,16 @@ melos:
       # interactive package selector — which crashes in a non-TTY / CI shell.
       # `--no-flutter` scopes to exactly the three PURE (non-Flutter) packages.
       description: Run the pure-package unit tests headlessly (dart test).
-      run: melos exec --no-flutter --fail-fast --concurrency 1 -- dart test
+      run: dart run melos exec --no-flutter --fail-fast --concurrency 1 -- dart test
 
     test-flutter:
-      # The Flutter-package (avatar_view, ui_kit, app) widget + in-process
-      # semantics tests, EXCEPT the pixel goldens (`-x golden`) — gate (iv)
-      # `gate-golden` owns those. On Linux the goldens are additionally covered by
-      # gate-golden; on Windows the golden tests self-skip. This step completes
-      # "all package tests" for `melos run ci` (the pure `test` above + this).
-      # Offline, VM (dart:vm).
+      # The Flutter-package (avatar_view, ui_kit, app) widget + in-process semantics
+      # tests, EXCEPT the pixel goldens (`-x golden`) — gate (iv) `gate-golden` owns
+      # those. On Linux the goldens are additionally covered by gate-golden; on
+      # Windows the golden tests self-skip. This step completes "all package tests"
+      # for `melos run ci` (the pure `test` above + this). Offline, VM (dart:vm).
       description: Run the Flutter-package widget/semantics tests headlessly, except pixel goldens.
-      run: melos exec --flutter --fail-fast --concurrency 1 -- flutter test -x golden
+      run: dart run melos exec --flutter --fail-fast --concurrency 1 -- flutter test -x golden
 
     guard-import-split:
       description: >
@@ -141,13 +140,14 @@ melos:
       description: >
         NEW ADDITIVE intake conformance check (change enable-avatar-patient-intake-demo,
         Tier B) — folds each of the five intake-* deterministic seeds through the M0
-        replay path and asserts the folded normalized view-state MATCHES the seed's
+        replay path (m0FramesFromSeed → FixtureScenarioTransport on a VirtualClock →
+        foldTransport) and asserts the folded normalized view-state MATCHES the seed's
         declared expected.view_state (outcome_slot, asked/filled slots, command_results,
         pending_confirmation, governed-commands-enabled, session_outcome, media/control
         state, workflow_projection, state_revision, presentation_mode). Distinct from
-        gate (iii) (which asserts determinism, not correctness); does NOT modify gate
-        (iii) or the other eight gates. Offline, platform-agnostic; exits non-zero on
-        any divergence.
+        gate (iii): gate (iii) asserts two folds are byte-identical (determinism), this
+        asserts the fold is CORRECT (conformance). Does NOT modify gate (iii) or the
+        other eight gates. Offline, platform-agnostic; exits non-zero on any divergence.
       run: dart run packages/avc_session/tool/intake_view_state_conformance.dart
 
     guard-gen-contracts:
@@ -212,7 +212,7 @@ melos:
         otherwise execute the goldens). A flake is ALWAYS a determinism bug to fix,
         never a tolerance to widen (the renderer owns no clock; phase is injected).
         Offline.
-      run: melos exec --scope="app" --scope="avatar_view" -- flutter test -t golden
+      run: dart run melos exec --scope="app" --scope="avatar_view" -- flutter test -t golden
 
     gate-accessibility:
       description: >
@@ -225,6 +225,42 @@ melos:
         exempt (no web AA claim, FR-041); web a11y is the separate headless-Chrome
         smoke, so `ci-agnostic` (the web backbone) omits this gate. Offline.
       run: dart run packages/app/tool/accessibility_gate.dart
+
+    gate-demo-release-surface:
+      description: >
+        Additive demo-release static gate (change harden-patient-intake-demo-release)
+        — PLATFORM-AGNOSTIC (it only reads files), so it is a safe member of BOTH `ci`
+        and `ci-agnostic`, appended AFTER the existing gates so no pre-existing guard,
+        gate or test changes semantics or order. Proves: the checked-in conventional
+        Linux runner file set + the locked Opensoft application id; both release
+        targets with the exact `--dart-define=XF_LAB=true` opt-in; the deterministic
+        fixtures AND the lab-only demo profile bundle copied beside the lab binary,
+        resolved by the lab entrypoint from `Platform.resolvedExecutable`; the demo
+        identity seeded through the `avatarProfileProvider` seam and failing closed on
+        an invalid bundle; the production entrypoint importing no harness surface,
+        referencing no demo bundle, and still asserting the harness is compiled out;
+        and NO hardcoded domain persona id, display name or domain title anywhere in
+        `packages/*/lib/**`. Offline; exits non-zero naming each violated condition.
+      run: dart run packages/avc_contracts/tool/demo_release_surface_gate.dart
+
+    build-linux-releases:
+      description: >
+        OUTSIDE the `ci` / `ci-agnostic` aggregates (a heavy Linux-only packaging
+        step, invoked as its own CI step AFTER the gate aggregate passes). Verifies
+        the pinned toolchain, runs the release-surface gate, then builds and retains
+        BOTH Linux release bundles from the one checked-in runner: production
+        `lib/main.dart` WITHOUT the XF_LAB define, and the lab `lib/main_lab.dart`
+        WITH it plus the deterministic fixtures and the lab demo profile bundle
+        copied beside the binary. Fails non-zero on an empty fixture payload.
+      run: ./tool/build_linux_releases.sh
+
+    window-walkthrough-linux:
+      description: >
+        OUTSIDE the `ci` / `ci-agnostic` aggregates (Linux-only, needs a display).
+        Verifies the pinned toolchain, then drives the XF_LAB patient-intake demo in a
+        REAL platform window on the Linux desktop device under a virtual display and
+        retains the named synthetic-fixture checkpoints.
+      run: ./tool/run_linux_window_walkthrough.sh
 
     ci-agnostic:
       description: >
@@ -254,6 +290,7 @@ melos:
         - gate-production-boundary
         - gate-fail-closed-seam
         - gate-evidence-completeness
+        - gate-demo-release-surface
         - test
 
     ci:
@@ -294,5 +331,6 @@ melos:
         - gate-production-boundary
         - gate-fail-closed-seam
         - gate-evidence-completeness
+        - gate-demo-release-surface
         - test
         - test-flutter

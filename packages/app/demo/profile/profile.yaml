@@ -1,0 +1,275 @@
+schema_version: 1
+kind: xfactory_avatar_first_ui_profile
+
+# LAB-ONLY demo profile bundle — the patient-intake demo's domain identity, as
+# DATA (change harden-patient-intake-demo-release § 4).
+#
+# WHY THIS FILE EXISTS. The neutral client hardcodes no domain persona, display
+# name, wordmark, or domain title anywhere in its source
+# (profile-driven-presentation § "The neutral client hardcodes no domain
+# identity"). The XF_LAB harness therefore reads its demo identity from this
+# bundle through the SAME `avatarProfileProvider` seam the production entrypoint
+# uses, honoring the identical ABSENT (⇒ naked) versus PRESENT-but-INVALID (⇒
+# fail closed) distinction.
+#
+# LAB-ONLY, BY CONSTRUCTION. `lib/main.dart` never references `demo/profile/`,
+# and the app package declares this directory under NO `assets:` key — so the
+# PRODUCTION build neither references nor carries it and stays naked by default.
+# `tool/build_linux_releases.sh` copies this directory beside the LAB binary
+# only, and `gate-demo-release-surface` asserts every part of that statically.
+#
+# PROVENANCE. Structural shapes mirror the PUBLISHED Medx patient-intake example
+# pack (MedxFactory examples/patient-workflows/avatar-first-ui/
+# patient-intake-avatar-profile.yaml + patient-persona-catalog.yaml, the ratified
+# non-tenant-binding reference identity); every value here is authored for this
+# demo and is SYNTHETIC — no tenant, no patient, no credential, no live
+# endpoint. Wire names follow specs/001-consume-profile-bundles/schema-paths.md
+# (AUTHORITATIVE) and the vendored avatar-first-ui-profile schema. This is NOT a
+# copy of `packages/avc_contracts/test/fixtures/profiles/happy/`: a test tree is
+# not a shipping surface, and a release bundle must never carry test fixtures.
+#
+# PRESENTATION-ONLY. Everything below reaches rendering seams only. The starting
+# emphasis is deliberately `conversation` — identical to naked mode — so folding
+# the deterministic intake seeds under this bundle yields the view-state the
+# intake conformance gate declares, byte-for-byte with naked mode (FR-010).
+
+profile:
+  id: medx_patient_intake_avatar_first_demo
+  domain_factory_repo: MedxFactory
+  default_implementation_level: L1_audio_first_visual_avatar
+  primary_user_kind: patient
+  primary_subject_kind: patient
+  avatar_required: false
+  conventional_ui_fallback_required: true
+
+authority_boundaries:
+  avatar_is_presentation_only: true
+  workflow_authority_layer: openxFactory
+  policy_authority_layer: Hermes
+  execution_layer: Medx Omnigent
+  final_enforcement_layer: clinician_or_accountable_care_team
+
+interaction_surface:
+  primary_region: avatar_stage
+  support_regions:
+    - conversation_rail
+    - context_panel
+    - action_bar
+    - handoff_panel
+    - settings_panel
+  session_states:
+    - idle
+    - preflight
+    - disclosure
+    - active_conversation
+    - tool_request_pending
+    - comprehension_or_confirmation_check
+    - handoff_requested
+    - handoff_active
+    - paused
+    - completed
+    - blocked
+    - escalated
+  accessibility:
+    captions_required: true
+    keyboard_navigation_required: true
+    reduced_motion_required: true
+    text_only_fallback_required: true
+    language_switch_required_when_multilingual: true
+    comprehension_check_required: true
+
+channels:
+  avatar_rendering:
+    owns:
+      - persona_visual
+      - animation_state
+      - speaking_status
+    must_not_own:
+      - sole_copy_of_domain_state
+      - credential_grants
+      - final_authority_decisions
+  conversation_media:
+    owns:
+      - text_turns
+      - caption_stream
+      - interruption_events
+      - session_lifecycle
+    must_not_own:
+      - domain_policy_decisions
+      - unrestricted_tool_execution
+  workflow_tool:
+    owns:
+      - governed_tool_requests
+      - tool_authorization_checks
+      - domain_workflow_state
+      - approved_tool_results
+    must_not_own:
+      - raw_secret_storage
+      - ungated_external_enforcement
+  governance_supervisor:
+    owns:
+      - policy_monitoring
+      - risk_escalation
+      - blocked_state_detection
+      - audit_event_creation
+    must_not_own:
+      - avatar_persona_selection_without_policy
+      - domain_execution_without_gates
+
+# CONSUMED (standard_controls). The client implements start_session,
+# pause_or_stop_session and captions; every OTHER declared control is
+# unimplemented by this build, so the loader REQUIRES its `fallback` string and
+# the action bar renders it disabled-with-explanation — never silently absent and
+# never falsely enabled. The set is a curated subset of the published pack's
+# fifteen controls: enough to exercise both the implemented and the
+# disabled-with-explanation classes in a presenter demo.
+standard_controls:
+  - id: start_session
+    action_class: session
+    required: true
+  - id: pause_or_stop_session
+    action_class: session
+    required: true
+  - id: captions
+    action_class: accessibility
+    required: true
+  - id: switch_persona
+    action_class: preference
+    required: true
+    fallback: only one approved persona in this fixture-replay demo
+  - id: switch_language
+    action_class: preference
+    required: true
+    fallback: language switching is not part of this fixture-replay demo
+  - id: request_handoff
+    action_class: escalation
+    required: true
+    fallback: handoff is presented only; this demo performs no live handoff
+  - id: view_transcript
+    action_class: audit
+    required: true
+    fallback: the transcript surface is not part of this fixture-replay demo
+
+tool_boundaries:
+  allowed_tool_classes:
+    - retrieve_user_preferences
+    - retrieve_approved_context_summary
+    - create_confirmation_record
+    - request_human_handoff
+    - create_supervisor_event
+    - retrieve_non_sensitive_explanation
+  restricted_tool_classes:
+    - final_authority_decision
+    - privileged_external_action
+    - destructive_action
+    - money_movement
+    - care_affecting_action
+    - diagnosis_or_clinical_conclusion
+    - prescription_or_medication_order
+    - test_or_procedure_order
+    - chart_write_or_correction
+    - triage_disposition_decision
+  approval_required_for:
+    - external_send
+    - external_write
+    - privileged_action
+    - high_risk_recommendation
+
+escalation:
+  handoff_supported: true
+  # The broader escalation TARGET list. `support_operator` is an escalation
+  # target but NOT a patient-facing handoff-panel role, so it is deliberately
+  # absent from `handoff.roles` below (handoff.roles ⊆ escalation.handoff_roles).
+  handoff_roles:
+    - clinician
+    - care_team_nurse
+    - accountable_human
+    - support_operator
+  escalation_triggers:
+    - user_requests_human
+    - unsupported_language
+    - repeated_confusion
+    - policy_conflict
+    - high_risk_action_requested
+    - tool_request_denied
+    - clinical_question_beyond_intake
+
+traceability:
+  required_refs:
+    - session_id
+    - workflow_id
+    - domain_factory_repo
+    - client_ref
+    - user_or_subject_ref
+    - persona_id
+    - persona_version
+  required_events:
+    - session_started
+    - disclosure_presented
+    - user_turn
+    - avatar_turn
+    - interruption
+    - tool_requested
+    - tool_allowed
+    - tool_denied
+    - handoff_requested
+    - handoff_completed
+    - session_completed
+  transcript_policy: domain_owned_retention_policy_required
+
+# CONSUMED (persona_reference). The demo's persona identity — the ONE place it
+# is written down. The locator is BUNDLE-RELATIVE and self-contained inside this
+# directory, so the bundle resolves identically from the source tree and from
+# beside the packaged lab binary.
+persona_reference:
+  persona_id: medx.patient_guide
+  version: 1
+  catalog_locator: persona-catalog.yaml
+
+# CONSUMED (accessibility_baseline). A deliberate SUBSET of the closed 11-flag
+# vocabulary: the STRUCTURAL, always-on capabilities only. The four flags the
+# shell seeds into its user-facing toggles (text_only_mode, reduced_motion,
+# high_contrast, pseudo_locale_coverage) are deliberately OMITTED, so they stay
+# at the neutral defaults and the demo's first frame is comparable with naked
+# mode. Omitted flags are neutral-default, never weakened (overlay semantics).
+accessibility_baseline:
+  keyboard_operation: true
+  stable_focus: true
+  visible_focus: true
+  screen_reader_announcements: true
+  captions: true
+  non_color_cues: true
+  zoom_reflow: true
+
+# CONSUMED (presentation). Starting emphasis `conversation` — IDENTICAL to naked
+# mode, so no golden and no conformance fold moves under this bundle. The full
+# neutral allowlist stays offered.
+presentation:
+  surface_default: conversation
+  presentation_modes: [conversation, work, review]
+
+# CONSUMED (handoff). The patient-facing panel roles, in declared order — the
+# narrower subset of escalation.handoff_roles above.
+handoff:
+  url_carries_no_secret: true
+  roles:
+    - clinician
+    - care_team_nurse
+    - accountable_human
+
+# --- UNCONSUMED extras -------------------------------------------------------
+# Present deliberately: a conformant profile may carry blocks outside the closed
+# consumed subset, and they MUST have zero effect on client behavior
+# (profile-bundle-loading § "Consumed-field subset is closed and enumerated").
+media:
+  held_answer_state: connecting
+
+rendering:
+  mode: plain_text
+
+retention_overlay:
+  policy_refs:
+    - medx.patient.data_sharing_rules
+    - medx.patient.consent_model
+  display_flags:
+    show_retention_state: true

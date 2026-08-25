@@ -46,11 +46,11 @@ import 'package:avc_contracts/avc_contracts.dart'
         ProfileLoadError,
         ProfileParseError,
         ProfilePresentationMode,
-        ResolvedPersona,
         loadProfileBundle;
 import 'package:avc_session/avc_session.dart' show NormalizedViewState;
 
-import 'adaptive_avatar_shell.dart' show AdaptiveAvatarShell, SessionPersona, kAvatarLabFontFamily;
+import 'adaptive_avatar_shell.dart'
+    show AdaptiveAvatarShell, kAvatarLabFontFamily, sessionPersonaOf;
 import 'avatar_profile.dart'
     show
         ProfileBootErrorScreen,
@@ -365,7 +365,7 @@ class _AvatarHomeScreen extends ConsumerWidget {
     final AvatarProfileConfig? profile = ref.watch(avatarProfileProvider);
     return AdaptiveAvatarShell(
       viewState: viewState,
-      profilePersona: _sessionPersonaOf(profile?.persona),
+      profilePersona: sessionPersonaOf(profile?.persona),
       profileHandoffRoles: profile?.handoffRoles?.roles,
       profileStandardControls: profile?.standardControls?.controls,
       profileSupportedEmphases: profile?.presentation?.supportedModes,
@@ -374,18 +374,11 @@ class _AvatarHomeScreen extends ConsumerWidget {
   }
 }
 
-/// Convert a resolved catalog persona into the app-layer [SessionPersona]
-/// identity the shell renders — field-for-field (data-model §1: avc_contracts
-/// stays SessionPersona-free; the APP converts). Returns null for a null input
-/// (a profile declaring no `persona_reference`): the client MUST NOT invent
-/// identity (FR-007).
-SessionPersona? _sessionPersonaOf(ResolvedPersona? persona) => persona == null
-    ? null
-    : SessionPersona(
-        id: persona.id,
-        version: persona.version,
-        displayName: persona.displayName,
-      );
+// PERSONA CONVERSION: the resolved catalog persona reaches the shell through
+// `sessionPersonaOf` (declared beside [SessionPersona] in
+// `adaptive_avatar_shell.dart`) — the SINGLE field-for-field conversion site,
+// shared with the `XF_LAB` harness entrypoint, so neither entrypoint can author
+// persona identity of its own (FR-007).
 
 /// A minimal settings surface reached via the router (handoff/settings). Renders
 /// no authority; a plain back-navigation to the home shell.
