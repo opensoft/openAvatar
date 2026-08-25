@@ -25,39 +25,39 @@ lives where the diff assumed.
 
 ## 1. Toolchain pin and verification
 
-- [ ] 1.1 Add `toolchain.lock.json` (Flutter version, bundled Dart version, official framework revision) beside the existing `.fvmrc`; confirm from the official distribution that the pinned Flutter really does bundle the recorded Dart version and revision before committing either
-- [ ] 1.2 Port `packages/avc_contracts/tool/verify_toolchain.dart` from the source branch: fail-closed comparison of `.fvmrc`, the lock, `flutter --version --machine`, and the executing Dart SDK, one error line per drifted surface
-- [ ] 1.3 Add the Windows-safe toolchain-executable seam (platform-correct launcher name plus shell invocation where the launcher is a batch shim) and route the verifier's spawn through it — this is CI bug 2, root-caused as a non-shell spawn of `flutter.bat`
-- [ ] 1.4 Port and extend `packages/avc_contracts/test/verify_toolchain_test.dart`: the accept case, one drift case per surface, and an assertion covering the platform-correct executable resolution so the Windows path is verified from this Linux bench
-- [ ] 1.5 Confirm the new tool passes the existing pure-package guards (`guard-import-split`, `guard-determinism`) — process spawning in a pure package's `tool/` tree has precedent in `boundary_check.dart` and `sync_contracts.dart`
+- [x] 1.1 Add `toolchain.lock.json` (Flutter version, bundled Dart version, official framework revision) beside the existing `.fvmrc`; confirm from the official distribution that the pinned Flutter really does bundle the recorded Dart version and revision before committing either
+- [x] 1.2 Port `packages/avc_contracts/tool/verify_toolchain.dart` from the source branch: fail-closed comparison of `.fvmrc`, the lock, `flutter --version --machine`, and the executing Dart SDK, one error line per drifted surface
+- [x] 1.3 Add the Windows-safe toolchain-executable seam (platform-correct launcher name plus shell invocation where the launcher is a batch shim) and route the verifier's spawn through it — this is CI bug 2, root-caused as a non-shell spawn of `flutter.bat`
+- [x] 1.4 Port and extend `packages/avc_contracts/test/verify_toolchain_test.dart`: the accept case, one drift case per surface, and an assertion covering the platform-correct executable resolution so the Windows path is verified from this Linux bench
+- [x] 1.5 Confirm the new tool passes the existing pure-package guards (`guard-import-split`, `guard-determinism`) — process spawning in a pure package's `tool/` tree has precedent in `boundary_check.dart` and `sync_contracts.dart`
 
 ## 2. Cross-platform test bootstrap (CI bug 1)
 
-- [ ] 2.1 Promote `test_config/` into a dev-only workspace package (`publish_to: none`) exposing the golden/test bootstrap as `package:golden_config/…`; add the member to the root `pubspec.yaml` `workspace:` list
-- [ ] 2.2 Move the pinned `Roboto-Regular.ttf` inside that package and load it as a package asset through `rootBundle` instead of `dart:io` `File`; replace the `Platform.isLinux` authority check with a web-safe `package:flutter/foundation` equivalent
-- [ ] 2.3 Repoint `packages/app/test/flutter_test_config.dart` and `packages/avatar_view/test/flutter_test_config.dart` at the package import, deleting the `../../../test_config/golden_config.dart` path escape that breaks under browser-platform `org-dartlang-app:///` rooting
-- [ ] 2.4 Add a library-level `@TestOn('vm')` to every VM-only test library (the ten current `dart:io` importers across `packages/app/test/` and `packages/avatar_view/test/`, four tagged golden plus six untagged), since tag filtering is evaluated only after a suite compiles
-- [ ] 2.5 Resolve the new-workspace-member wrinkle so `melos exec --flutter …` does not attempt `flutter test` in a package with no tests, keeping `melos.yaml` and the root `pubspec.yaml` `melos:` block byte-consistent
-- [ ] 2.6 Prove the fix both ways: the Linux pixel goldens pass against the existing committed baselines with ZERO baselines regenerated and no comparator tolerance added, and a local `flutter test -x golden --platform chrome` run compiles and passes for both Flutter packages; record the before/after suite counts
+- [x] 2.1 Promote `test_config/` into a dev-only workspace package (`publish_to: none`) exposing the golden/test bootstrap as `package:golden_config/…`; add the member to the root `pubspec.yaml` `workspace:` list
+- [x] 2.2 Move the pinned `Roboto-Regular.ttf` inside that package and load it as a package asset through `rootBundle` instead of `dart:io` `File`; replace the `Platform.isLinux` authority check with a web-safe `package:flutter/foundation` equivalent
+- [x] 2.3 Repoint `packages/app/test/flutter_test_config.dart` and `packages/avatar_view/test/flutter_test_config.dart` at the package import, deleting the `../../../test_config/golden_config.dart` path escape that breaks under browser-platform `org-dartlang-app:///` rooting
+- [x] 2.4 Add a library-level `@TestOn('vm')` to every VM-only test library (the ten current `dart:io` importers across `packages/app/test/` and `packages/avatar_view/test/`, four tagged golden plus six untagged), since tag filtering is evaluated only after a suite compiles
+- [x] 2.5 Resolve the new-workspace-member wrinkle so `melos exec --flutter …` does not attempt `flutter test` in a package with no tests, keeping `melos.yaml` and the root `pubspec.yaml` `melos:` block byte-consistent
+- [x] 2.6 Prove the fix both ways: the Linux pixel goldens pass against the existing committed baselines with ZERO baselines regenerated and no comparator tolerance added, and a local `flutter test -x golden --platform chrome` run compiles and passes for both Flutter packages; record the before/after suite counts
 
 ## 3. Linux release surface
 
-- [ ] 3.1 Generate the conventional Linux desktop runner into a scratch project, then copy only the runner file set into `packages/app/linux/` with the locked Opensoft application id and no product logic in native code; verify no existing Dart or package file was rewritten
-- [ ] 3.2 Add the `integration_test` dev dependency to `packages/app/pubspec.yaml` (the only pubspec change this section needs)
-- [ ] 3.3 Port `tool/build_linux_releases.sh`: verify the toolchain, run the release-surface gate, build the production target without the `XF_LAB` define and the lab target with it, retain both bundles separately, and copy the deterministic fixtures plus the lab demo profile bundle beside the lab binary — failing non-zero on an empty fixture payload
-- [ ] 3.4 Port `packages/avc_contracts/tool/demo_release_surface_gate.dart` and its unit suite, extending the checked conditions to include the lab demo bundle wiring and the production entrypoint's non-reference of it
-- [ ] 3.5 Port the lab entrypoint's executable-relative fixture resolution (`Platform.resolvedExecutable`) ahead of the existing development working-directory candidates, so a packaged bundle launched from anywhere finds its seeds
-- [ ] 3.6 Wire `gate-demo-release-surface` additively into BOTH `ci` and `ci-agnostic` after the existing gates (it reads files, so it is platform-agnostic); add `build-linux-releases` and `window-walkthrough-linux` as scripts OUTSIDE the aggregates; keep both script sources byte-consistent
-- [ ] 3.7 Port the `melos exec` → `dart run melos exec` hygiene fixes from the source branch so nested invocations do not require melos on `PATH` in CI
+- [x] 3.1 Generate the conventional Linux desktop runner into a scratch project, then copy only the runner file set into `packages/app/linux/` with the locked Opensoft application id and no product logic in native code; verify no existing Dart or package file was rewritten
+- [x] 3.2 Add the `integration_test` dev dependency to `packages/app/pubspec.yaml` (the only pubspec change this section needs)
+- [x] 3.3 Port `tool/build_linux_releases.sh`: verify the toolchain, run the release-surface gate, build the production target without the `XF_LAB` define and the lab target with it, retain both bundles separately, and copy the deterministic fixtures plus the lab demo profile bundle beside the lab binary — failing non-zero on an empty fixture payload
+- [x] 3.4 Port `packages/avc_contracts/tool/demo_release_surface_gate.dart` and its unit suite, extending the checked conditions to include the lab demo bundle wiring and the production entrypoint's non-reference of it
+- [x] 3.5 Port the lab entrypoint's executable-relative fixture resolution (`Platform.resolvedExecutable`) ahead of the existing development working-directory candidates, so a packaged bundle launched from anywhere finds its seeds
+- [x] 3.6 Wire `gate-demo-release-surface` additively into BOTH `ci` and `ci-agnostic` after the existing gates (it reads files, so it is platform-agnostic); add `build-linux-releases` and `window-walkthrough-linux` as scripts OUTSIDE the aggregates; keep both script sources byte-consistent
+- [x] 3.7 Port the `melos exec` → `dart run melos exec` hygiene fixes from the source branch so nested invocations do not require melos on `PATH` in CI
 
 ## 4. Profile-driven demo identity (departure from the ported diff)
 
-- [ ] 4.1 Add the lab-only demo profile bundle at `packages/app/demo/profile/` — a profile document plus the persona catalog it references, synthetic values mirroring the published Medx patient-intake example pack; do NOT reuse `packages/avc_contracts/test/fixtures/profiles/happy/`, which is a test surface
-- [ ] 4.2 Seed the harness through the landed `avatarProfileProvider` seam (the same seam `packages/app/lib/main.dart` uses), honoring the same ABSENT-versus-INVALID fail-closed distinction; DROP the ported `kMedxPatientGuidePersona` constant and the ported `'Medx Patient Guide Demo'` MaterialApp title rather than porting them
-- [ ] 4.3 Keep the harness window/app-bar title on its existing neutral string; take no dependency on the active, unlanded `add-branding-overlay` change
-- [ ] 4.4 Port the harness seams the walkthrough needs: the launchable lab app class and the keyed capture `RepaintBoundary` mounted by `MaterialApp.builder`, plus the keyed kiosk viewport
-- [ ] 4.5 Add assertions that no domain persona id, display name, or domain title is hardcoded anywhere in this repository's source, and that the production entrypoint neither references nor bundles the demo bundle
-- [ ] 4.6 Confirm naked mode is unchanged: the existing goldens and the intake conformance gate stay green, and the reducer fold under the demo bundle matches naked mode
+- [x] 4.1 Add the lab-only demo profile bundle at `packages/app/demo/profile/` — a profile document plus the persona catalog it references, synthetic values mirroring the published Medx patient-intake example pack; do NOT reuse `packages/avc_contracts/test/fixtures/profiles/happy/`, which is a test surface
+- [x] 4.2 Seed the harness through the landed `avatarProfileProvider` seam (the same seam `packages/app/lib/main.dart` uses), honoring the same ABSENT-versus-INVALID fail-closed distinction; DROP the ported `kMedxPatientGuidePersona` constant and the ported `'Medx Patient Guide Demo'` MaterialApp title rather than porting them
+- [x] 4.3 Keep the harness window/app-bar title on its existing neutral string; take no dependency on the active, unlanded `add-branding-overlay` change
+- [x] 4.4 Port the harness seams the walkthrough needs: the launchable lab app class and the keyed capture `RepaintBoundary` mounted by `MaterialApp.builder`, plus the keyed kiosk viewport
+- [x] 4.5 Add assertions that no domain persona id, display name, or domain title is hardcoded anywhere in this repository's source, and that the production entrypoint neither references nor bundles the demo bundle
+- [x] 4.6 Confirm naked mode is unchanged: the existing goldens and the intake conformance gate stay green, and the reducer fold under the demo bundle matches naked mode
 
 ## 5. Real-window walkthrough and evidence
 
