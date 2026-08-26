@@ -33,6 +33,17 @@ library;
 
 import 'dart:io';
 
+// The SHARED platform-correct SDK-launcher seam (change
+// harden-patient-intake-demo-release, design D2). Imported by path rather than
+// by `package:` URI because a package's `tool/` tree is not part of its
+// importable `lib/` surface — and both of these files are themselves invoked by
+// path (`dart run packages/app/tool/accessibility_gate.dart`), so the relative
+// URI resolves against this library's own location under every documented
+// working directory. ONE resolver, so the `.bat` defect class cannot be fixed in
+// one spawner and left standing in another.
+import '../../avc_contracts/tool/toolchain_executable.dart'
+    show SdkLauncher, currentSdkLauncher;
+
 /// The three a11y suites (relative to the package root) that comprise gate v.
 const List<String> _a11ySuites = <String>[
   'test/a11y/accessibility_baseline_test.dart',
@@ -62,15 +73,28 @@ Directory _resolvePackageRoot() {
 
 /// Run `flutter test <args>` in [packageRoot], streaming its output; return the
 /// process exit code.
+///
+/// WINDOWS (CI bug 2, design D2). The launcher is resolved through the shared
+/// [currentSdkLauncher] seam rather than spawned as the bare name `flutter`: on
+/// Windows the SDK launcher is the batch shim `flutter.bat`, and a non-shell
+/// spawn of a `.bat` throws `ProcessException: The system cannot find the file
+/// specified` before a single capability is evaluated — so gate (v), which the
+/// CI matrix QUALIFIES on Windows desktop, could not run there at all. On POSIX
+/// the seam returns `('flutter', runInShell: false)`, i.e. byte-identical
+/// behaviour to the bare spawn this replaces; the Linux and macOS paths do not
+/// change. `inheritStdio` is preserved, so the suite's output still streams
+/// straight through and the gate still exits on the child's real code.
 Future<int> _runFlutterTest(
   Directory packageRoot,
   List<String> testTargets,
 ) async {
+  final SdkLauncher launcher = currentSdkLauncher('flutter');
   final Process proc = await Process.start(
-    'flutter',
+    launcher.executable,
     <String>['test', ...testTargets],
     workingDirectory: packageRoot.path,
     mode: ProcessStartMode.inheritStdio,
+    runInShell: launcher.runInShell,
   );
   return proc.exitCode;
 }
