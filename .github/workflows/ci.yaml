@@ -1,152 +1,279 @@
 # =============================================================================
-# Avatar Client Lab — CI gate-matrix TEMPLATE (source of truth).  [T007 / T101]
+# openAvatar — CI gate matrix. THIS repository's real gate, at THIS repository's
+# root. It runs on every push to `main` and on every pull request; there is no
+# caller workflow, no nested application directory, and no path assumption
+# inherited from the repository this one was split out of.
 # =============================================================================
-# GitHub Actions discovers workflows ONLY at the codexFactory REPO ROOT
-# `.github/workflows/`, so this app-nested file never triggers on its own. At
-# integration a thin repo-root CALLER (integration-time step recorded in T007,
-# an adjudicated analyze disposition) runs the melos gate suite against
-# `apps/avatar-client-lab/`; this template is the matrix contract that caller
-# mirrors. Until then it is documentation-as-template (valid YAML, non-triggering).
 #
 # LOCKED LAW encoded here:
-#   * OFFLINE (SC-003): every matrix job declares `offline: true` — the nine
-#     gates make ZERO network calls. Package resolution uses a warm, pinned
-#     cache with PUB_OFFLINE; the gate steps themselves never touch the network.
-#   * PLATFORM SPLIT (locked decisions 4 + 5): Linux / Windows / headless-Chrome
-#     web. Authoritative pixel GOLDENS run on the LINUX job ONLY (bundled pinned
-#     font + version-pinned SDK). Windows + web run every test EXCEPT pixel
-#     goldens; web is a headless-Chrome smoke. Accessibility is gating on Windows
-#     desktop; canvas web carries a WCAG exception register with no AA claim.
-#   * A golden flake is always a determinism bug to FIX, never a tolerance to
-#     widen (the renderer owns no clock; phase is injected).
 #
-# FINALIZED (T101): the split is realized through the finalized melos aggregate.
-#   * Linux + Windows run `melos run ci` — the full offline NINE-gate suite + the
-#     three static guards + all package tests. The two platform-split gates ride
-#     INSIDE it: gate (iv) `gate-golden` runs `flutter test -t golden`, whose
-#     golden tests each carry `skip: !Platform.isLinux` — the pixel goldens EXECUTE
-#     on the Linux job and SKIP on Windows; gate (v) `gate-accessibility` is the
-#     in-process a11y semantics gate, QUALIFIED on the Windows desktop job. So
-#     `melos run ci` is the SAME command on both and needs no per-platform edits.
-#   * The web job's runner is Linux, so it cannot lean on the golden skip guard —
-#     it runs `melos run ci-agnostic` (the seven platform-neutral gates + guards +
-#     pure tests, MINUS the two platform-split gates) and then a headless-Chrome
-#     widget/a11y SMOKE (`flutter test -x golden --platform chrome`). AA-bearing
-#     accessibility capabilities are EXEMPT on canvas web (no web AA claim, FR-041).
-#   * The three static guards run on ALL THREE platforms — as an explicit step here
-#     AND as the canonical first steps of `ci` / `ci-agnostic`.
-# The codexFactory REPO-ROOT caller stays OUT of scope (nothing is created at the
-# repo root here).
+#   * TOOLCHAIN PIN. The SDK is provisioned at the EXACT version recorded in
+#     `.fvmrc`, read by the provisioning action itself — no executable step in
+#     this workflow hardcodes a version string, so there is no second copy to
+#     drift. Immediately after, and BEFORE the gate phase, `verify_toolchain.dart`
+#     compares four independent surfaces — `.fvmrc`, `toolchain.lock.json`, the
+#     installed framework's `--version --machine` output, and the Dart SDK
+#     actually executing the gates. Any drift fails the leg closed, on its own
+#     line, before a single gate is evaluated. (The pinned values live in those
+#     two committed files, deliberately not restated here.)
+#
+#   * OFFLINE, AT ITS TRUE SCOPE. The GATE PHASE makes ZERO network calls.
+#     Provisioning is NOT offline and is not claimed to be: the SDK download, the
+#     platform engine precache, and the single workspace resolve are what
+#     populate the pinned caches the gate phase then runs against. Everything
+#     from the "enter the offline gate phase" marker onward runs against those
+#     warm caches only.
+#
+#     Be precise about what enforces that, because the inherited template was
+#     not: pub has NO offline environment switch (the SDK reads PUB_CACHE,
+#     PUB_HOSTED_URL, PUB_ENVIRONMENT, PUB_MAX_HTTP_RETRIES, PUB_SUMMARY_ONLY —
+#     there is no `PUB_OFFLINE`, and the template's `PUB_OFFLINE: "true"` did
+#     nothing at all). The zero-network guarantee is therefore a PROPERTY OF THE
+#     GATES: every gate is a pure-Dart tool or a `flutter test` run against an
+#     already-resolved workspace and an already-precached engine, and none of
+#     them opens a socket. The marker step below records and asserts the job's
+#     declared offline flag at the exact point that phase begins; the resolve
+#     that precedes it is pinned with `--enforce-lockfile`, so the one network
+#     step in the job cannot silently resolve to anything but the committed
+#     lockfile. A gate that reaches the network is a defect in the gate, never a
+#     reason to relax the law.
+#
+#     The Linux-only release build and walkthrough that run AFTER the gate
+#     aggregate are packaging/evidence steps, not gates; they are offline too
+#     (`flutter build --no-pub`, `flutter test --no-pub`, against the engine
+#     artifacts precached during provisioning), which is why the precache step
+#     is a provisioning step rather than an accident inside the gate phase.
+#
+#   * PLATFORM SPLIT — three legs, one division of labour:
+#       linux   ubuntu-24.04   `melos run ci`  — the AUTHORITATIVE pixel goldens
+#                              execute here (bundled pinned font + the pinned
+#                              SDK), then the two Linux release bundles and the
+#                              real-GTK walkthrough with checkpoint retention.
+#       windows windows-latest `melos run ci`  — the SAME aggregate, unchanged:
+#                              the pixel goldens self-skip off Linux via their
+#                              per-test `skip: !Platform.isLinux` guard, and the
+#                              in-process accessibility gate is QUALIFIED here.
+#       web     ubuntu-24.04   `melos run ci-agnostic` (the platform-neutral
+#                              gate subset; its Linux runner would otherwise
+#                              execute the Linux-only goldens) plus a
+#                              headless-Chrome browser smoke. NO web
+#                              accessibility conformance claim is made — the
+#                              canvas WCAG exception register stands.
+#     A golden flake is always a determinism bug to FIX, never a tolerance to
+#     widen. Release and walkthrough work is guarded to the Linux leg alone, so
+#     Windows and web cost nothing for it.
+#
+#   * RUNNER IMAGES. The two Linux legs pin `ubuntu-24.04` rather than tracking
+#     `ubuntu-latest`, because the Linux leg renders the frame-exact goldens and
+#     an image roll is a rendering variable. Windows runs no golden comparison,
+#     so it tracks `windows-latest`.
+#
+#   * ACTIONS ARE PINNED BY FULL COMMIT SHA, never by a mutable tag; the trailing
+#     comment records the release each SHA is the tip of. Note the limit of that
+#     guarantee: pinning a composite action pins its own tree, not the actions it
+#     references internally (subosito/flutter-action resolves `actions/cache` by
+#     tag inside its own composite steps).
+#
 # =============================================================================
 
-name: avatar-client-lab-ci-template
+name: ci
 
 on:
-  # Invoked by the repo-root caller workflow at integration (T101).
-  workflow_call: {}
-  # Manual dry-run of the template (never on push — the caller owns triggers).
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 defaults:
   run:
-    working-directory: apps/avatar-client-lab
-
-env:
-  # Offline law: pub resolution is offline against a warm, pinned cache.
-  PUB_OFFLINE: "true"
-  # The FVM-pinned SDK (must match .fvmrc + the golden job's version pin).
-  FLUTTER_VERSION: "3.44.4"
+    # One shell on all three legs. windows-latest ships Git Bash, so every step
+    # below is POSIX and fail-fast (`bash --noprofile --norc -eo pipefail`) on
+    # every platform — there is no PowerShell dialect anywhere in this workflow.
+    shell: bash
 
 jobs:
   gates:
-    name: ${{ matrix.platform }} gates (offline)
+    name: ${{ matrix.platform }} gates
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Linux — the authoritative pixel-golden job (gate iv executes here) +
-          # the full offline nine-gate suite via `melos run ci`.
+          # Linux — authoritative pixel goldens + release bundles + walkthrough.
           - platform: linux
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
             offline: true
             ci_script: ci
-            run_goldens: true
-          # Windows — accessibility-qualified desktop (gate v gates here); the full
-          # nine-gate suite via `melos run ci`, whose goldens SELF-SKIP off-Linux —
-          # so this job runs every test EXCEPT the pixel goldens.
+            # `flutter build linux` and the Linux-device integration run both
+            # declare DevelopmentArtifact.linux; `--linux` implies universal.
+            precache_flags: --linux
+          # Windows — accessibility-qualified desktop; goldens self-skip.
           - platform: windows
             runner: windows-latest
             offline: true
             ci_script: ci
-            run_goldens: false
-          # Web — headless-Chrome smoke; runs `melos run ci-agnostic` (the seven
-          # platform-neutral gates, NO goldens) + a Chrome widget/a11y smoke; every
-          # test EXCEPT pixel goldens; no AA claim (documented WCAG exception).
+            # Widget-mode `flutter test` declares NO artifact beyond universal,
+            # and this leg builds nothing — so ask for universal EXPLICITLY.
+            # Passing no flag at all is not the same thing: bare `flutter
+            # precache` falls back to every enabled platform and would drag in
+            # the Android and web engines this leg never touches.
+            precache_flags: --universal
+          # Web — platform-neutral subset + headless-Chrome smoke; no AA claim.
           - platform: web
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
             offline: true
             ci_script: ci-agnostic
-            run_goldens: false
+            # `flutter test --platform chrome` declares DevelopmentArtifact.web;
+            # `--web` implies universal.
+            precache_flags: --web
     env:
-      # Every job declares offline: true (mirrors the matrix flag into the env
-      # so gate steps can assert the offline law).
+      # The per-job offline marker, mirrored out of the matrix so the gate-phase
+      # step below asserts it rather than a comment claiming it.
       OFFLINE: ${{ matrix.offline }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Assert offline job
-        shell: bash  # cross-platform (windows-latest ships Git Bash) — fail-fast + POSIX `test`
-        run: |
-          echo "platform=${{ matrix.platform }} offline=${{ matrix.offline }} ci_script=${{ matrix.ci_script }} goldens=${{ matrix.run_goldens }}"
-          test "${{ matrix.offline }}" = "true"
+      # ---- PROVISIONING (network permitted; NOT the gate phase) --------------
+      # `flutter-version-file: .fvmrc` makes the committed pin the single source
+      # of the provisioned version — the action reads `.flutter` out of that file
+      # and installs that exact release. `verify_toolchain.dart` then proves the
+      # installed framework, its bundled Dart, and the framework revision match
+      # `toolchain.lock.json` as well, so a version-only match is not sufficient.
+      - name: Provision the pinned Flutter SDK (exact version from .fvmrc)
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version-file: .fvmrc
+          channel: stable
+          cache: true
 
-      # Provision the FVM-pinned SDK (3.44.4 → Dart 3.12.2) from the runner's warm
-      # cache — NO network fetch (offline law). The exact version is pinned in
-      # .fvmrc and re-pinned in the golden config (T044); the Linux golden job is
-      # frame-exact against that pin + the bundled pinned font.
-      - name: Provision pinned Flutter/Dart SDK (${{ env.FLUTTER_VERSION }})
-        run: fvm use "${{ env.FLUTTER_VERSION }}" --force  # from warm cache; offline
-
-      - name: Resolve workspace (offline)
-        run: dart pub get --offline
-
-      # ---- Three standalone STATIC GUARDS — ALL THREE PLATFORMS ----------------
-      # Platform-agnostic + offline (matches T006/T017): T005 pure/Flutter
-      # import-split lint, T006 determinism forbidden-API grep, T017 gen_contracts
-      # --check enum-drift. Single source of truth = the melos scripts; the offline
-      # gate suite (`melos run ${{ matrix.ci_script }}`) below ALSO runs these as
-      # its canonical first steps — they are listed explicitly here to honor "the
-      # three static guards run on all three platforms".
-      - name: Static guards (import-split + determinism + enum-drift) — all platforms
-        shell: bash  # cross-platform + fail-fast (`set -e` semantics) on every runner
+      # Linux desktop toolchain + the virtual display, LINUX LEG ONLY. Flutter
+      # 3.44's `linux_doctor` hard-requires clang++, cmake, ninja, pkg-config and
+      # the GTK pkg-config libraries (gtk+-3.0, glib-2.0, gio-2.0 — supplied by
+      # libgtk-3-dev); liblzma-dev and libstdc++-12-dev complete Flutter's
+      # documented Linux desktop prerequisite list and are needed at link time by
+      # the generated runner. xvfb supplies the virtual display the walkthrough
+      # drives. Windows and web never run this step, so they pay nothing for the
+      # release surface.
+      - name: Install Linux desktop prerequisites and the virtual display
+        if: ${{ matrix.platform == 'linux' }}
         run: |
           set -euo pipefail
-          dart run melos run guard-import-split
-          dart run melos run guard-determinism
-          dart run melos run guard-gen-contracts
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang \
+            cmake \
+            ninja-build \
+            pkg-config \
+            libgtk-3-dev \
+            liblzma-dev \
+            libstdc++-12-dev \
+            xvfb
 
-      # ---- OFFLINE GATE SUITE (T100) — ALL THREE PLATFORMS ---------------------
-      # Linux + Windows: `melos run ci` — the full offline NINE-gate suite in the
-      # mandated order [(ii) verify_pin FIRST, (i) both lanes, (iii) replay
-      # determinism, (iv) golden, (v) accessibility, (vi) authority derivation,
-      # (vii) production boundary, (viii) fail-closed seam, (ix) evidence-
-      # completeness UNION] + the three static guards + ALL package tests. Gate
-      # (iv)'s pixel goldens EXECUTE on Linux and SELF-SKIP on Windows (`skip:
-      # !Platform.isLinux`); gate (v) accessibility is QUALIFIED/gating on Windows.
-      # Web: `melos run ci-agnostic` — the seven platform-neutral gates only (its
-      # Linux runner would otherwise execute the Linux-only goldens); the web
-      # widget/a11y coverage is the Chrome smoke below. ZERO network calls.
+      # Warm exactly the engine artifacts THIS leg declares it needs, while the
+      # network is still in scope. Without it the first `flutter build linux` or
+      # `--platform chrome` compile would fetch an engine mid-gate-phase and
+      # quietly falsify the zero-network claim. The per-leg flags above are the
+      # `requiredArtifacts` the corresponding flutter commands declare, so this
+      # over-fetches nothing and under-fetches nothing.
+      - name: Precache this leg's engine artifacts
+        run: flutter precache ${{ matrix.precache_flags }}
+
+      # The ONE step in this job that resolves packages, and the only one that
+      # reaches the network for pub. `--enforce-lockfile` makes it reproducible
+      # rather than merely successful: it fails if the committed `pubspec.lock`
+      # does not exactly specify a valid resolution of the workspace, or if any
+      # content hash moved. Everything after this runs against the resulting
+      # warm cache and never resolves again.
+      - name: Resolve the pinned workspace (the only pub network step)
+        run: flutter pub get --enforce-lockfile
+
+      # Fail closed on ANY toolchain drift BEFORE the gate phase begins: `.fvmrc`
+      # vs the lock, the lock vs the installed framework version, the framework's
+      # bundled Dart, the framework revision, and the Dart SDK executing this.
+      - name: Verify the exact pinned Flutter/Dart toolchain
+        run: dart run packages/avc_contracts/tool/verify_toolchain.dart
+
+      # ---- GATE PHASE — ZERO NETWORK CALLS FROM HERE DOWN --------------------
+      # The marker that scopes the offline claim, and asserts the flag it marks.
+      - name: Enter the offline gate phase (zero network calls from here)
+        run: |
+          set -euo pipefail
+          echo "platform=${{ matrix.platform }} runner=${{ matrix.runner }} ci_script=${{ matrix.ci_script }} offline=${OFFLINE}"
+          test "${OFFLINE}" = "true"
+
+      # The offline gate aggregate. Linux and Windows run the SAME `ci` command —
+      # the platform split lives inside the gate steps themselves (the pixel
+      # goldens carry `skip: !Platform.isLinux`, so they execute on Linux and
+      # skip on Windows; the accessibility gate is qualified on Windows). Web
+      # runs `ci-agnostic`, the platform-neutral subset, because its runner is
+      # Linux and would otherwise execute the Linux-authoritative goldens.
+      # melos is a workspace dev dependency, so it is invoked through `dart run`
+      # and never needs to be on PATH.
       - name: Offline gate suite — melos run ${{ matrix.ci_script }}
         run: dart run melos run ${{ matrix.ci_script }}
 
-      # ---- Web = headless-Chrome SMOKE, every test EXCEPT pixel goldens --------
-      # The Flutter widget + a11y suites on headless Chrome; goldens excluded
-      # (`-x golden`; they are Linux-VM only + import dart:io). AA-bearing
-      # accessibility capabilities are EXEMPT on canvas web (no web AA claim —
-      # FR-041 / the canvas WCAG 2.2 exception register); the a11y suites run here
-      # only as a smoke.
-      - name: Web headless-Chrome smoke (every test except goldens; no AA claim)
+      # ---- WEB LEG ----------------------------------------------------------
+      # Browser smoke over the two Flutter packages. Scoped explicitly to `app`
+      # and `avatar_view` rather than `--flutter`, because the workspace's other
+      # Flutter members (`ui_kit` and the dev-only `golden_config` bootstrap
+      # package) are not browser smoke targets — the same scoping `gate-golden`
+      # uses. `-x golden` excludes the pixel goldens; the VM-only libraries are
+      # excluded BEFORE compilation by their `@TestOn('vm')` selectors, since tag
+      # filtering happens only after a suite compiles. This is a SMOKE under the
+      # existing canvas WCAG exception register: no web accessibility conformance
+      # is claimed here.
+      #
+      # Bench note (not a runner problem, recorded so it is not rediscovered):
+      # a whole-package `--platform chrome` run can stall at page load when
+      # `/dev/shm` is small — the classic container symptom, fixed by pointing
+      # CHROME_EXECUTABLE at a wrapper that adds `--disable-dev-shm-usage`. The
+      # GitHub ubuntu image is a VM whose `/dev/shm` is sized off RAM, so no
+      # wrapper is installed here; add one only if this step ever HANGS rather
+      # than fails.
+      - name: Headless-Chrome browser smoke (no accessibility conformance claim)
         if: ${{ matrix.platform == 'web' }}
-        run: melos exec --flutter -- flutter test -x golden --platform chrome
+        run: dart run melos exec --scope="app" --scope="avatar_view" -- flutter test -x golden --platform chrome
+
+      # ---- LINUX LEG ONLY: release surface and real-window evidence ----------
+      # Both release bundles from the one checked-in runner: production
+      # (`lib/main.dart`, harness compiled out) and lab (`lib/main_lab.dart` with
+      # the exact `--dart-define=XF_LAB=true` opt-in plus the deterministic
+      # fixtures and the synthetic demo profile bundle beside the binary). Run
+      # AFTER `ci` so a packaging failure can never reorder or reinterpret a gate.
+      - name: Build both Linux release bundles (production + lab)
+        if: ${{ matrix.platform == 'linux' }}
+        run: dart run melos run build-linux-releases
+
+      # Drive the lab entrypoint as a real GTK application on the Linux platform
+      # device under the virtual display, through its named presentation
+      # checkpoints.
+      - name: Real-window patient-intake walkthrough (Linux device, virtual display)
+        id: window_walkthrough
+        if: ${{ matrix.platform == 'linux' }}
+        run: dart run melos run window-walkthrough-linux
+
+      # Retain the named checkpoints as build artifacts. The whole checkpoint
+      # directory is uploaded rather than a `*.png` glob, so any non-image
+      # evidence the walkthrough starts writing beside the frames is retained
+      # too. `if-no-files-found: error` is the "an empty checkpoint set fails
+      # rather than passing silently" rule (the walkthrough script enforces the
+      # same thing itself, so on a green run this can only pass). The condition
+      # uploads whatever checkpoints exist even when the walkthrough itself
+      # failed — partial evidence is the useful evidence for diagnosing a red
+      # leg — while skipping cleanly when the walkthrough never ran at all.
+      - name: Retain the walkthrough checkpoints
+        if: ${{ !cancelled() && matrix.platform == 'linux' && steps.window_walkthrough.conclusion != 'skipped' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: avatar-patient-intake-window-checkpoints
+          path: packages/app/build/window-walkthrough/
+          if-no-files-found: error
