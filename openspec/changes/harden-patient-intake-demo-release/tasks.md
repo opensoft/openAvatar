@@ -61,33 +61,33 @@ lives where the diff assumed.
 
 ## 5. Real-window walkthrough and evidence
 
-- [ ] 5.1 Port `packages/app/integration_test/patient_intake_demo_walkthrough_test.dart`, re-pointing its identity assertions at the bundle-resolved persona and its title assertions at the neutral harness string; keep the checks on curated five-seed order, non-zero happy-path frame count, completed outcome without the blocked state, Advanced-seed reachability, and the exact kiosk size with harness chrome hidden
-- [ ] 5.2 Port `tool/run_linux_window_walkthrough.sh` (toolchain verification, then the integration test on the Linux device under a virtual display) and retain the named checkpoints
-- [ ] 5.3 Run the walkthrough from a clean build state; capture the real command outputs, the distinct production and lab payload digests, and the checkpoint hashes
-- [ ] 5.4 Author the dated `Status: record` hardening report FROM those outputs — never in advance of them — including the virtual-display limitation, the in-process capture mechanism and what the images therefore exclude, and the explicit statement of which two `docs/quickstart-validation.md` limitations it supersedes and for what purpose
-- [ ] 5.5 Scan the retained checkpoints and the record for credential, provider-secret, tenant, and patient identifiers; state the scan outcome in the record
-- [ ] 5.6 Leave `docs/quickstart-validation.md` byte-unchanged
+- [x] 5.1 Port `packages/app/integration_test/patient_intake_demo_walkthrough_test.dart`, re-pointing its identity assertions at the bundle-resolved persona and its title assertions at the neutral harness string; keep the checks on curated five-seed order, non-zero happy-path frame count, completed outcome without the blocked state, Advanced-seed reachability, and the exact kiosk size with harness chrome hidden
+- [x] 5.2 Port `tool/run_linux_window_walkthrough.sh` (toolchain verification, then the integration test on the Linux device under a virtual display) and retain the named checkpoints
+- [x] 5.3 Run the walkthrough from a clean build state; capture the real command outputs, the distinct production and lab payload digests, and the checkpoint hashes
+- [x] 5.4 Author the dated `Status: record` hardening report FROM those outputs — never in advance of them — including the virtual-display limitation, the in-process capture mechanism and what the images therefore exclude, and the explicit statement of which two `docs/quickstart-validation.md` limitations it supersedes and for what purpose
+- [x] 5.5 Scan the retained checkpoints and the record for credential, provider-secret, tenant, and patient identifiers; state the scan outcome in the record
+- [x] 5.6 Leave `docs/quickstart-validation.md` byte-unchanged
 
 ## 6. CI matrix remapping
 
-- [ ] 6.1 Retarget `.github/workflows/ci.yaml` to this repository's root: drop the `apps/avatar-client-lab` working directory and every other inherited path assumption, and drop the codexFactory repo-root-caller framing
-- [ ] 6.2 Add real triggers (`push` on the default branch, `pull_request`, `workflow_dispatch`) so the gates actually gate; keep read-only permissions and a cancel-in-progress concurrency group
-- [ ] 6.3 Replace `fvm use --force` "from the runner's warm cache" with digest-pinned exact-version SDK provisioning, and add the toolchain-verification step before the gate phase
-- [ ] 6.4 Rewrite the workflow's offline claim to its true scope — the gate phase makes zero network calls; provisioning may populate pinned caches — and keep the per-job offline assertion as the gate-phase marker
-- [ ] 6.5 Keep the three legs and their division of labour: Linux runs `ci` (authoritative pixel goldens) then the release builds and the walkthrough with checkpoint artifact upload; Windows runs `ci` (goldens self-skip, accessibility qualified); web runs `ci-agnostic` plus the browser smoke with no accessibility conformance claim
-- [ ] 6.6 Install the Linux desktop prerequisites and the virtual display on the Linux leg only, guarding every release and walkthrough step so Windows and web cost nothing
-- [ ] 6.7 Verify each of the three legs green on the branch BEFORE the evidence record is written; a red leg is a defect to fix in this change, not a follow-on
+- [x] 6.1 Retarget `.github/workflows/ci.yaml` to this repository's root: drop the `apps/avatar-client-lab` working directory and every other inherited path assumption, and drop the codexFactory repo-root-caller framing
+- [x] 6.2 Add real triggers (`push` on the default branch, `pull_request`, `workflow_dispatch`) so the gates actually gate; keep read-only permissions and a cancel-in-progress concurrency group
+- [x] 6.3 Replace `fvm use --force` "from the runner's warm cache" with digest-pinned exact-version SDK provisioning, and add the toolchain-verification step before the gate phase
+- [x] 6.4 Rewrite the workflow's offline claim to its true scope — the gate phase makes zero network calls; provisioning may populate pinned caches — and keep the per-job offline assertion as the gate-phase marker
+- [x] 6.5 Keep the three legs and their division of labour: Linux runs `ci` (authoritative pixel goldens) then the release builds and the walkthrough with checkpoint artifact upload; Windows runs `ci` (goldens self-skip, accessibility qualified); web runs `ci-agnostic` plus the browser smoke with no accessibility conformance claim
+- [x] 6.6 Install the Linux desktop prerequisites and the virtual display on the Linux leg only, guarding every release and walkthrough step so Windows and web cost nothing
+- [x] 6.7 Verify each of the three legs green on the branch BEFORE the evidence record is written; a red leg is a defect to fix in this change, not a follow-on
 
 ## 7. Documentation index
 
-- [ ] 7.1 Add the missing `docs/README.md` index covering the release, validation, pin, and accessibility records, with the new hardening record linked
-- [ ] 7.2 Link the docs index from the root `README.md` so the new record is reachable
-- [ ] 7.3 Note, without acting on it, the separate post-split documentation debt this change deliberately leaves alone: the stale `Repository context: codexFactory` headers and the codexFactory-era task-id prose in comments
+- [x] 7.1 Add the missing `docs/README.md` index covering the release, validation, pin, and accessibility records, with the new hardening record linked
+- [x] 7.2 Link the docs index from the root `README.md` so the new record is reachable
+- [x] 7.3 Note, without acting on it, the separate post-split documentation debt this change deliberately leaves alone: the stale `Repository context: codexFactory` headers and the codexFactory-era task-id prose in comments
 
 ## 8. End-to-end verification and landing
 
-- [ ] 8.1 Bootstrap under the pinned toolchain and run `melos run ci` end-to-end green: every pre-existing guard, gate, intake conformance check, golden, accessibility suite, and package test unchanged in semantics and order, plus the new release-surface gate
-- [ ] 8.2 Run both Linux release builds and the windowed walkthrough from a clean build state; confirm the two payload digests differ and the lab bundle carries its fixtures and demo bundle
-- [ ] 8.3 Scan the diff and the built application for any live-surface addition — transport, audio capture, microphone permission, VAD, media plane, provider adapter or credential, session broker, live control channel, clinical write, second workflow session — and confirm none is present
-- [ ] 8.4 Confirm no vendored contract, registry, or shared-fixture path was edited and `contract_pin.yaml` is untouched (the boundary gate is the oracle)
-- [ ] 8.5 Validate the change strictly (`openspec validate harden-patient-intake-demo-release --strict` and `--all --strict`) and confirm it composes with `profile-bundle-loading`, `profile-driven-presentation`, and the active `add-branding-overlay` change without contradiction
+- [x] 8.1 Bootstrap under the pinned toolchain and run `melos run ci` end-to-end green: every pre-existing guard, gate, intake conformance check, golden, accessibility suite, and package test unchanged in semantics and order, plus the new release-surface gate
+- [x] 8.2 Run both Linux release builds and the windowed walkthrough from a clean build state; confirm the two payload digests differ and the lab bundle carries its fixtures and demo bundle
+- [x] 8.3 Scan the diff and the built application for any live-surface addition — transport, audio capture, microphone permission, VAD, media plane, provider adapter or credential, session broker, live control channel, clinical write, second workflow session — and confirm none is present
+- [x] 8.4 Confirm no vendored contract, registry, or shared-fixture path was edited and `contract_pin.yaml` is untouched (the boundary gate is the oracle)
+- [x] 8.5 Validate the change strictly (`openspec validate harden-patient-intake-demo-release --strict` and `--all --strict`) and confirm it composes with `profile-bundle-loading`, `profile-driven-presentation`, and the active `add-branding-overlay` change without contradiction

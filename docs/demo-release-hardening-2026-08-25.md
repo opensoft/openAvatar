@@ -28,7 +28,7 @@ advance of its command.
 | Two distinct Linux release bundles from one checked-in runner | claimed (payload digests, below) |
 | The demo driven in a real platform window, with checkpoints | claimed (walkthrough, below) |
 | Domain identity resolved from a profile bundle, not from source | claimed (walkthrough + `gate-demo-release-surface`) |
-| The three-leg CI matrix green | **NOT claimed** — the workflow is § 6 of the same change and carries its own evidence |
+| The three-leg CI matrix green | claimed by the [2026-08-26 addendum](#addendum-2026-08-26-the-three-leg-ci-matrix-on-github-actions) at the end of this record, NOT by the body above — which was written before any leg had run to completion |
 | `melos run ci` end-to-end green on this tree | **NOT claimed** — that is the § 8 landing run |
 | Any manual usability or assistive-technology audit | **NOT claimed** — see "Limitations" |
 
@@ -317,3 +317,75 @@ sha256sum packages/app/build/release-bundles/{production,lab}/lib/libapp.so
 
 The walkthrough script prints its display geometry, its checkpoint directory and
 each checkpoint's SHA-256, which is where the hash table above came from.
+
+## Addendum 2026-08-26: the three-leg CI matrix on GitHub Actions
+
+Appended the day after the record above, from the output of the run named here.
+The body of this record is unchanged; this section exists to close the one scope
+row it left open, and nothing else in it is restated or revised.
+
+**Run:** [32928283919](https://github.com/opensoft/openAvatar/actions/runs/32928283919)
+— workflow `ci`, event `pull_request` (draft PR #3), branch
+`change/harden-patient-intake-demo-release` at `d40fecb`, 2026-08-26 03:55–04:05 UTC.
+
+| Leg | Runner | Command | Result |
+|---|---|---|---|
+| linux | `ubuntu-24.04` | `melos run ci`, then both release bundles, then the real-window walkthrough with checkpoint upload | **success** (5m03s) |
+| windows | `windows-latest` | `melos run ci` — the same aggregate, goldens self-skipping, accessibility qualified | **success** (9m46s) |
+| web | `ubuntu-24.04` | `melos run ci-agnostic`, then the headless-Chrome smoke | **success** (3m38s) |
+
+`verify_toolchain: OK — Flutter 3.44.4 (ad70ec4617166f1c38e5d2bfd388af71fda14f06) + Dart 3.12.2`
+on all three legs, before any gate ran. On Windows the platform split behaved
+exactly as `melos.yaml` describes: the pixel goldens self-skipped (`0 tests
+passed, 7 skipped` in avatar_view, `0 tests passed, 8 skipped` in app) while
+gate (v) accessibility executed and passed 30, and the package suites matched
+this bench file for file — avc_adapters_fixture 27, avc_contracts 131,
+avc_session 69, app 138, avatar_view 13, golden_config 4, ui_kit 24.
+
+### Three defects the matrix found, all fixed in this change
+
+Making the workflow a real gate is what surfaced them; none was reachable from
+this Linux bench, and none had ever been observed before because no Windows leg
+had previously run to completion.
+
+1. **The checkout, not the checker.** With no `.gitattributes`, the Windows
+   runner's default `core.autocrlf=true` checked every committed `.dart` file out
+   as CRLF while the generator emits LF, so `gen_contracts --check` reported ten
+   divergences — one per generated `lib/registries/*.dart` file and nothing else.
+   Fixed by pinning text files to LF in the working tree; the gate keeps its raw
+   byte comparison.
+2. **`flutter.bat` again, in a second spawner.** Gate (v) reached Windows for the
+   first time and died on `ProcessException: The system cannot find the file
+   specified` — the same `.bat` shim defect the toolchain verifier was written to
+   fix. Its spawn now goes through the same shared launcher seam.
+3. **Native path separators in two gates' reporting.** `Directory.listSync`
+   returns `\`-separated paths on Windows, so `gate-demo-release-surface` reported
+   all nine checked-in runner files and both demo-bundle documents as "missing",
+   and gate (vii) named its violations `packages\app/lib\live_media.dart`. Both
+   now fold separators to `/` before comparing or reporting. Detection, scope and
+   exit semantics are untouched in both.
+
+### Checkpoints are bench-scoped, and this run says so
+
+The Linux leg's walkthrough produced `1420fb20…`, `aa681ff4…` and `6c0aefeb…`.
+Only the third matches this bench's `6c0aefeb…`; a second GitHub run of the same
+commit produced a third value again for `02-happy-path-complete.png`. So the
+"byte-identical across all three runs" claim above holds where it was made — on
+this bench, on one machine — and must not be read as cross-machine determinism.
+The checkpoints are evidence that the application rendered and was driven, not a
+digest anyone should pin.
+
+### Offline scope, measured rather than asserted
+
+The gate phase is not literally free of pub network calls, and this run is where
+that becomes checkable rather than assumed. On the web leg the `ci-agnostic`
+aggregate made **zero**; its two `Downloading packages…` lines are in the
+headless-Chrome smoke, which runs after the aggregate. On the Linux and Windows
+legs the `ci` aggregate produced seven — two in `gate-golden`, one in
+`gate-accessibility`, four in `test-flutter` — because each `flutter test`
+without `--no-pub` runs an implicit resolve that queries pub.dev for its
+"newer versions available" advisory. No gate opens a socket of its own, the
+committed lockfile is enforced at provisioning, and nothing about what the gates
+assert depends on it; but the workflow's comment that everything past the
+offline marker "runs against those warm caches only" is stronger than what the
+logs show. Recorded here as a measured limitation for a follow-on to close.
