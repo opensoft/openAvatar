@@ -2,9 +2,9 @@
 
 Status: draft
 Kind: reference
-Repository context: codexFactory
+Repository context: openAvatar (the neutral avatar client)
 Purpose: enumerate the WCAG 2.2 success criteria excepted (non-gating) on the canvas (CanvasKit) web build of the Avatar Client Lab, with the per-criterion CanvasKit rationale, and record that no F1–F4 web AA claim is made
-Realizes: spec `002-avatar-client-lab` FR-041 / SC-012; task T089; locked decision 4; research R7 (`specs/002-avatar-client-lab/`)
+Realizes: spec `002-avatar-client-lab` FR-041 / SC-012; task T089; locked decision 4; research R7 (pre-split codexFactory feature — see "Pre-split traceability" in `docs/README.md`)
 Neutral owner: the full web WCAG 2.2 AA audit and its exception register are owned upstream by `implement-avatar-client-lab` and the successor `avatar-pilot-hardening` (openxFactory `docs/avatar-first-ui-standard.md` §22, §24); formal accessibility qualification is deferred to `avatar-pilot-hardening`
 
 ## 1. Why this register exists

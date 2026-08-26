@@ -35,17 +35,27 @@ dated records land.
 | --- | --- | --- |
 | [`wcag-exception-register.md`](wcag-exception-register.md) | draft | Canvas-Web WCAG 2.2 exception register: the success criteria excepted (non-gating) on the canvas (CanvasKit) web build, with per-criterion CanvasKit rationale; records that no F1–F4 web AA claim is made. |
 
-## Known documentation debt
+## Pre-split traceability
 
-Noted here, not acted on — this is separate post-split debt that
-`harden-patient-intake-demo-release` deliberately leaves alone (see that
-change's `design.md` and `proposal.md`, "Deliberately out of scope"):
+This repo was subtree-split out of `opensoft/codexFactory`
+`apps/avatar-client-lab/` on 2026-08-03 (see the root README's provenance
+note). Comments in `packages/` and the dated records under `docs/` cite the
+spec artifacts they were built against, and for code that predates the split
+those citations point at the **codexFactory feature
+`specs/002-avatar-client-lab/`** — its task ids (`T026`, `T068`–`T097`, …),
+requirement ids (`FR-0xx`), user stories (`US1`–`US6`), success criteria
+(`SC-0xx`), and `contracts/` files (`ci-gates.md`, `ports.md`). None of those
+artifacts are carried in this repo; they remain in `opensoft/codexFactory`
+(main). In-repo `specs/` starts at `001-consume-profile-bundles`, whose task
+ids resolve locally.
 
-- **Stale `Repository context: codexFactory` headers.**
-  `grep -rn "Repository context: codexFactory" docs/ packages/` finds **1**
-  occurrence today, in `docs/wcag-exception-register.md` — a leftover from
-  before the 2026-08-03 subtree split of this repo out of `opensoft/codexFactory`.
-- **codexFactory-era task-id prose in comments** (`T026`, `T095`, `T097`, …)
-  throughout `packages/`, predating the same split.
+These citations are kept deliberately: they are the traceability record of
+what each seam was authored against, and rewriting them would erase it.
+Read any `T0xx`/`FR-0xx`/`US-x`/`SC-0xx` reference not scoped to an in-repo
+feature as a pre-split codexFactory citation.
 
-Both want their own documentation-hygiene pass, not a release-hardening change.
+The post-split documentation debt noted here previously was resolved by the
+2026-08-26 hygiene pass: the one stale `Repository context: codexFactory`
+header (`docs/wcag-exception-register.md`) is fixed, and the task-id prose is
+dispositioned as documented historical citation per the convention above.
+Dated records are immutable and keep their original citations verbatim.
