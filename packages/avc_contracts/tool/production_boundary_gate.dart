@@ -132,9 +132,21 @@ List<File> _ownedSurfaceFiles(Directory packages) {
 
 /// Normalize an absolute/relative scan path to a repo-root-relative path
 /// (`packages/<pkg>/lib/<file>.dart`) for stable, matchable reporting.
+///
+/// "Stable" has to mean stable ACROSS PLATFORMS, not just across working
+/// directories. `Directory.listSync` hands back NATIVE paths, so on Windows the
+/// listed segments arrive separated by `\` — the scan itself is unaffected (it
+/// reads whatever the OS handed it), but the reported path came out as
+/// `packages\app/lib\live_media.dart`, and `packages/` was not even found by the
+/// `lastIndexOf` below, so the trim silently fell through to the full absolute
+/// path. A gate that fires correctly but names its violation in a
+/// platform-dependent spelling is not matchable, which is exactly what the
+/// gate-vii suite asserts. Separators are therefore folded to `/` FIRST, then
+/// trimmed. On POSIX the `replaceAll` is a no-op.
 String _relPath(String path) {
-  final int i = path.lastIndexOf('packages/');
-  return i >= 0 ? path.substring(i) : path;
+  final String posix = path.replaceAll(r'\', '/');
+  final int i = posix.lastIndexOf('packages/');
+  return i >= 0 ? posix.substring(i) : posix;
 }
 
 // ---------------------------------------------------------------------------

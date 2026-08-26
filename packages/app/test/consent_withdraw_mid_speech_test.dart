@@ -34,6 +34,14 @@
 // This is the app package's ONE T105 file. It exercises the fixture-replay
 // integration, not a widget golden; no clock/entropy/network is touched (the
 // transport owns the injected virtual clock).
+
+// VM-ONLY (change harden-patient-intake-demo-release, design D5): this library
+// imports `dart:io`, which does not exist on the browser platforms.
+// `@TestOn('vm')` is evaluated BEFORE a suite is compiled — unlike a tag filter
+// such as `-x golden`, which is applied only AFTER — so the web leg SKIPS this
+// library instead of failing to compile it. Inert on the Linux and Windows VM
+// legs, which run it exactly as they did before.
+@TestOn('vm')
 library;
 
 import 'dart:io';

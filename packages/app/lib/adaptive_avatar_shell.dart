@@ -55,7 +55,7 @@ import 'package:flutter/services.dart'
 import 'package:flutter/widgets.dart';
 
 import 'package:avc_contracts/avc_contracts.dart'
-    show ProfilePresentationMode, StandardControl;
+    show ProfilePresentationMode, ResolvedPersona, StandardControl;
 import 'package:avc_session/avc_session.dart'
     show
         AvatarPresentationState,
@@ -75,9 +75,9 @@ import 'package:app/localization/pseudo_locale.dart';
 import 'package:app/presentation_mode.dart';
 
 /// The bundled, pinned font family the shell renders text in. The golden harness
-/// (`test_config/golden_config.dart`, T044) loads the matching `.ttf` under this
-/// exact family so text is frame-exact forever (locked decision 5). The real
-/// production app (T088) bundles the same font as an asset.
+/// (`package:golden_config/golden_config.dart`, T044) loads the matching `.ttf`
+/// under this exact family so text is frame-exact forever (locked decision 5).
+/// The real production app (T088) bundles the same font as an asset.
 const String kAvatarLabFontFamily = 'Roboto';
 
 /// The ordered flags of the four production a11y toggles (declared order = focus
@@ -124,6 +124,26 @@ class SessionPersona {
   @override
   String toString() => 'SessionPersona($id v$version)';
 }
+
+/// THE conversion from a loaded bundle's resolved catalog entry
+/// ([ResolvedPersona], the pure avc_contracts value) onto the app-layer
+/// [SessionPersona] the shell renders — field-for-field (data-model §1:
+/// avc_contracts stays SessionPersona-free, so the APP owns the conversion).
+///
+/// ONE conversion site, deliberately: BOTH entrypoints (production `main.dart`
+/// and the `XF_LAB` `main_lab.dart`) resolve rendered persona identity through
+/// this function, so identity can only ever arrive as bundle DATA. Returns null
+/// for a null input (a profile declaring no `persona_reference`): the client
+/// MUST NOT invent persona identity (FR-007; profile-driven-presentation § the
+/// neutral client hardcodes no domain identity). No literal persona id, version,
+/// or display name is authored anywhere in this repository's source.
+SessionPersona? sessionPersonaOf(ResolvedPersona? persona) => persona == null
+    ? null
+    : SessionPersona(
+        id: persona.id,
+        version: persona.version,
+        displayName: persona.displayName,
+      );
 
 /// A single rendered record on the conversation surface — the display shape the
 /// `conversation_rail` renders. Held in `NormalizedViewState.records` (typed

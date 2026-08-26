@@ -1,0 +1,45 @@
+# =============================================================================
+# openAvatar — line-ending law.
+# =============================================================================
+#
+# WHY THIS FILE EXISTS. The gates are byte-exact. `gen_contracts --check` (the
+# T017 static guard) regenerates the closed registry enums into memory and
+# compares them RAW against the committed `packages/*/lib/registries/*.dart`
+# bytes; the pixel goldens, `verify_pin`'s per-file SHA-256 digests, and the
+# replay-determinism fold are all equally byte-literal. Without this file a
+# Windows checkout under git's default `core.autocrlf=true` rewrites every
+# committed text file to CRLF on the way to the working tree, while every
+# generator in this repo emits LF — so the Windows CI leg failed
+# `guard-gen-contracts` with ten divergences, one per generated registry file,
+# on content that is identical apart from the line terminator.
+#
+# THE FIX IS THE CHECKOUT, NOT THE CHECKER. A gate that normalizes line endings
+# before comparing would be a WEAKER gate — it would stop noticing a real
+# regeneration divergence that happened to differ only in whitespace. So the
+# byte-exactness of every gate is preserved and the working tree is pinned
+# instead: text files are LF in the object database AND LF in the working tree
+# on every platform, which is also what the pinned Dart/Flutter toolchain,
+# `dart format`, and `analysis_options.yaml` already assume.
+#
+#   * `text=auto` — let git detect text vs binary by content for anything not
+#     named below, so a new file type does not need an entry here to be safe.
+#   * `eol=lf`    — check text out as LF EVERYWHERE, overriding `core.autocrlf`
+#     and `core.eol` on the runner. This is the load-bearing half.
+#
+# The explicit `binary` lines below are belt-and-braces over the two tracked
+# binary file types: the frame-exact golden PNG baselines (and the retained
+# walkthrough checkpoints, same extension) and the pinned Roboto font that the
+# golden bootstrap loads as a package asset. `binary` expands to
+# `-diff -merge -text`, so those bytes are never inspected, never merged
+# line-wise, and never eol-converted — a single converted byte would move a
+# golden or break the font.
+# =============================================================================
+
+* text=auto eol=lf
+
+# Frame-exact golden baselines + retained walkthrough checkpoints.
+*.png binary
+
+# The pinned font the golden/test bootstrap loads (byte-identical bytes are the
+# precondition for comparable pixel goldens).
+*.ttf binary
