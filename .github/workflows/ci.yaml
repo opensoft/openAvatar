@@ -29,14 +29,22 @@
 #     PUB_HOSTED_URL, PUB_ENVIRONMENT, PUB_MAX_HTTP_RETRIES, PUB_SUMMARY_ONLY —
 #     there is no `PUB_OFFLINE`, and the template's `PUB_OFFLINE: "true"` did
 #     nothing at all). The zero-network guarantee is therefore a PROPERTY OF THE
-#     GATES: every gate is a pure-Dart tool or a `flutter test` run against an
-#     already-resolved workspace and an already-precached engine, and none of
-#     them opens a socket. The marker step below records and asserts the job's
-#     declared offline flag at the exact point that phase begins; the resolve
-#     that precedes it is pinned with `--enforce-lockfile`, so the one network
-#     step in the job cannot silently resolve to anything but the committed
-#     lockfile. A gate that reaches the network is a defect in the gate, never a
-#     reason to relax the law.
+#     GATES: every gate is a pure-Dart tool or a `flutter test --no-pub` run
+#     against an already-resolved workspace and an already-precached engine, and
+#     none of them opens a socket. `--no-pub` is load-bearing, not decoration: a
+#     bare `flutter test` runs an implicit `pub get` that queries pub.dev for its
+#     "newer versions available" advisory even on an already-resolved workspace,
+#     and the first run of this matrix (32928283919, recorded in
+#     docs/demo-release-hardening-2026-08-25.md) measured seven such calls inside
+#     the gate phase. Every `flutter test` in the gate phase — `test-flutter`,
+#     `gate-golden`, the accessibility gate's spawn, and the web smoke below —
+#     now passes `--no-pub`, so the implicit resolve is suppressed and the claim
+#     is mechanically true rather than merely intended. The marker step below
+#     records and asserts the job's declared offline flag at the exact point that
+#     phase begins; the resolve that precedes it is pinned with
+#     `--enforce-lockfile`, so the one network step in the job cannot silently
+#     resolve to anything but the committed lockfile. A gate that reaches the
+#     network is a defect in the gate, never a reason to relax the law.
 #
 #     The Linux-only release build and walkthrough that run AFTER the gate
 #     aggregate are packaging/evidence steps, not gates; they are offline too
@@ -241,7 +249,7 @@ jobs:
       # than fails.
       - name: Headless-Chrome browser smoke (no accessibility conformance claim)
         if: ${{ matrix.platform == 'web' }}
-        run: dart run melos exec --scope="app" --scope="avatar_view" -- flutter test -x golden --platform chrome
+        run: dart run melos exec --scope="app" --scope="avatar_view" -- flutter test --no-pub -x golden --platform chrome
 
       # ---- LINUX LEG ONLY: release surface and real-window evidence ----------
       # Both release bundles from the one checked-in runner: production

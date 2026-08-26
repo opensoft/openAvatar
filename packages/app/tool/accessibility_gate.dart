@@ -84,6 +84,13 @@ Directory _resolvePackageRoot() {
 /// behaviour to the bare spawn this replaces; the Linux and macOS paths do not
 /// change. `inheritStdio` is preserved, so the suite's output still streams
 /// straight through and the gate still exits on the child's real code.
+///
+/// OFFLINE (`--no-pub`). A bare `flutter test` runs an implicit `pub get` first,
+/// which queries pub.dev for its "newer versions available" advisory even when
+/// the workspace is already resolved — a network call inside the gate phase,
+/// which the offline law forbids. The workspace is resolved once during
+/// provisioning (`flutter pub get --enforce-lockfile`), so the gate suppresses
+/// the implicit resolve rather than depending on it.
 Future<int> _runFlutterTest(
   Directory packageRoot,
   List<String> testTargets,
@@ -91,7 +98,7 @@ Future<int> _runFlutterTest(
   final SdkLauncher launcher = currentSdkLauncher('flutter');
   final Process proc = await Process.start(
     launcher.executable,
-    <String>['test', ...testTargets],
+    <String>['test', '--no-pub', ...testTargets],
     workingDirectory: packageRoot.path,
     mode: ProcessStartMode.inheritStdio,
     runInShell: launcher.runInShell,

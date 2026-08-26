@@ -48,7 +48,7 @@ scripts:
     # Windows the golden tests self-skip. This step completes "all package tests"
     # for `melos run ci` (the pure `test` above + this). Offline, VM (dart:vm).
     description: Run the Flutter-package widget/semantics tests headlessly, except pixel goldens.
-    run: dart run melos exec --flutter --fail-fast --concurrency 1 -- flutter test -x golden
+    run: dart run melos exec --flutter --fail-fast --concurrency 1 -- flutter test --no-pub -x golden
 
   guard-import-split:
     description: >
@@ -188,7 +188,7 @@ scripts:
       otherwise execute the goldens). A flake is ALWAYS a determinism bug to fix,
       never a tolerance to widen (the renderer owns no clock; phase is injected).
       Offline.
-    run: dart run melos exec --scope="app" --scope="avatar_view" -- flutter test -t golden
+    run: dart run melos exec --scope="app" --scope="avatar_view" -- flutter test --no-pub -t golden
 
   gate-accessibility:
     description: >
