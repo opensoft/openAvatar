@@ -23,7 +23,9 @@ openxFactory owns the normative surface: `contracts/avatar-client/`,
 `contracts/avatar-client-lab/`, the `avatar-first-ui` profile schema, and
 their validators. This repo consumes them read-only at the digest pin in
 `contract_pin.yaml` (see `docs/pin-resync-runbook.md`). Contract changes
-happen upstream via OpenSpec; this client follows.
+happen upstream via OpenSpec; this client follows. The full documentation
+index — release, validation, pin, and accessibility records — lives at
+`docs/README.md`.
 
 ## Domain descendants: pin and profile, never fork
 
