@@ -388,4 +388,20 @@ without `--no-pub` runs an implicit resolve that queries pub.dev for its
 committed lockfile is enforced at provisioning, and nothing about what the gates
 assert depends on it; but the workflow's comment that everything past the
 offline marker "runs against those warm caches only" is stronger than what the
-logs show. Recorded here as a measured limitation for a follow-on to close.
+logs show.
+
+**Closed the same day, inside this change rather than as a follow-on.** On
+2026-08-26, commit
+[`a971aa9`](https://github.com/opensoft/openAvatar/commit/a971aa915eeeda3561ebe4b1b8fd2260cb66f749)
+added `--no-pub` to every `flutter test` that runs inside the gate phase —
+`test-flutter` and `gate-golden` in both script sources, the accessibility gate's
+own spawn, and the headless-Chrome smoke (the walkthrough script already passed
+it) — which suppresses the implicit resolve. Re-measured on run
+[32932528385](https://github.com/opensoft/openAvatar/actions/runs/32932528385)
+(all three legs **success**): each leg's log now contains exactly ONE
+`Downloading packages…` line, and on all three it belongs to the provisioning
+step "Resolve the pinned workspace (the only pub network step)", which runs
+BEFORE the offline marker. The gate-phase count is **0 on linux, 0 on windows,
+0 on web** — the web smoke's two included — against seven, seven and two on the
+run above. The workflow's offline claim is now mechanically true rather than
+merely intended.
