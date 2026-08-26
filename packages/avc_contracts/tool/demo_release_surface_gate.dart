@@ -301,6 +301,25 @@ Never _fail(String message) {
   exit(1);
 }
 
+/// The portion of [absolute] below [base], spelled with POSIX `/` separators on
+/// EVERY platform.
+///
+/// WINDOWS (CI bug class 2's sibling — the same "the Linux bench cannot see it"
+/// family as the `.bat` spawn defect). `Directory.listSync()` returns native
+/// paths, so on Windows the listed segments come back separated by `\`
+/// (`linux\runner\main.cc`) while every expected-file constant this gate is
+/// checked against — and every path this gate quotes in an error — is written
+/// with `/`. Without this normalization the gate reported ALL nine runner files
+/// and BOTH demo-bundle documents as "missing" on Windows and only on Windows,
+/// which is a spelling difference reported as a release-surface violation.
+///
+/// This is a path SPELLING fix: nothing about WHICH files must exist, or what
+/// they must contain, changes. On POSIX the `replaceAll` is a no-op (a backslash
+/// is a legal filename character there but appears nowhere in this tree), so the
+/// Linux and web legs are byte-identical to before.
+String _relativePosix(String absolute, String base) =>
+    absolute.substring(base.length + 1).replaceAll(r'\', '/');
+
 /// Collect every owned, production-shippable Dart library — the same scope the
 /// production-boundary gate calls the owned surface: `packages/*/lib/**/*.dart`.
 /// Build-time tooling (`tool/`, including this gate) and tests are NOT shipped
@@ -329,8 +348,9 @@ Map<String, String> _ownedLibrarySources(Directory root) {
       ..sort((File a, File b) => a.path.compareTo(b.path));
     for (final File library in libraries) {
       // Workspace-relative (`packages/<member>/lib/…`) regardless of which
-      // candidate root the gate was invoked from.
-      final String relative = library.path.substring(root.path.length + 1);
+      // candidate root the gate was invoked from, and `/`-separated regardless
+      // of which platform listed it.
+      final String relative = _relativePosix(library.path, root.path);
       sources[relative] = library.readAsStringSync();
     }
   }
@@ -354,7 +374,7 @@ void main() {
   List<String> appRelativeFiles(Directory dir) => dir
       .listSync(recursive: true)
       .whereType<File>()
-      .map((File file) => file.path.substring(app.path.length + 1))
+      .map((File file) => _relativePosix(file.path, app.path))
       .toList()
     ..sort();
 
