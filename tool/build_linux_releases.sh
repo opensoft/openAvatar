@@ -44,20 +44,26 @@ flutter config --enable-linux-desktop
 
 cd "$app_root"
 
-# 3. PRODUCTION target — the harness is compiled OUT (no XF_LAB define).
+# 3. Build from a CLEAN state, unconditionally: incremental
+#    `.dart_tool/flutter_build` state can leave `build/native_assets/linux`
+#    missing and fail the CMake install, and a release build must never depend on
+#    incremental state anyway.
+flutter clean
+
+# 4. PRODUCTION target — the harness is compiled OUT (no XF_LAB define).
 flutter build linux --release --no-pub --target lib/main.dart
 rm -rf -- "$artifact_root/production"
 mkdir -p "$artifact_root/production"
 cp -a "$bundle_root/." "$artifact_root/production/"
 
-# 4. LAB target — the fixture-replay harness compiled IN by the exact opt-in.
+# 5. LAB target — the fixture-replay harness compiled IN by the exact opt-in.
 flutter build linux --release --no-pub --target lib/main_lab.dart \
   --dart-define=XF_LAB=true
 rm -rf -- "$artifact_root/lab"
 mkdir -p "$artifact_root/lab"
 cp -a "$bundle_root/." "$artifact_root/lab/"
 
-# 5. The lab bundle's disk-backed inputs, beside the binary: the vendored
+# 6. The lab bundle's disk-backed inputs, beside the binary: the vendored
 #    deterministic seeds and the LAB-ONLY demo profile bundle. Neither is copied
 #    into the production bundle — production stays naked.
 mkdir -p "$artifact_root/lab/fixtures/deterministic"
@@ -65,7 +71,7 @@ cp -a "$fixture_root/." "$artifact_root/lab/fixtures/deterministic/"
 mkdir -p "$artifact_root/lab/demo/profile"
 cp -a "$demo_profile_root/." "$artifact_root/lab/demo/profile/"
 
-# 6. A demo with nothing to replay, or with no identity to present, is a failed
+# 7. A demo with nothing to replay, or with no identity to present, is a failed
 #    build — never a silently empty one.
 if ! find "$artifact_root/lab/fixtures/deterministic" -maxdepth 1 -type f -name '*.yaml' -print -quit | grep -q .; then
   printf '%s\n' 'build_linux_releases: lab fixture bundle is empty' >&2
