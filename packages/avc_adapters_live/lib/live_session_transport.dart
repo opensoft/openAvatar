@@ -558,10 +558,20 @@ final class LiveSessionTransport implements SessionTransport {
     _recorder.stamp(LatencyMarker.teardown);
     _revocationCompletedAtMs = _clock.elapsedMs();
 
+    // Record the stop as `teardown_to_terminal_ms`, which is the interval that
+    // pairs with the `teardown_ms` marker just stamped. NOT
+    // `interruption_to_silence_ms`: that one anchors on `interruption_ms`,
+    // which a revocation does not stamp, so recording it here would publish an
+    // interval no reader could tie back to a marker.
+    //
+    // This interval is RECORDED, never gated — and that is the right tier for
+    // it. The five-second revocation bound stays a pass-or-fail requirement
+    // rather than a budgeted percentile, and it is carried by
+    // [revocationWithinBound], not by this number.
     final Duration? elapsed = revocationElapsed;
     if (elapsed != null) {
       _recorder.recordInterval(
-        DerivedInterval.interruptionToSilence,
+        DerivedInterval.teardownToTerminal,
         elapsed.inMicroseconds / 1000.0,
       );
     }
