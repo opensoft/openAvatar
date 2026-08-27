@@ -39,7 +39,7 @@ import 'package:test/test.dart';
 // ---------------------------------------------------------------------------
 
 /// The exact 40-hex commit baked into both bundles of the real pin.
-const String _bakedCommit = '01960b13a6b5bd9d4d898cafea6855e081c0a562';
+const String _bakedCommit = '046466a05590eff13819194f6ce4489798edd815';
 
 /// A manifest-LISTED v1.8 member: the profile schema. At CI it is verified by
 /// RECOMPUTED digest only (never manifest-cross-checked — that is a sync-time
@@ -61,7 +61,7 @@ const List<String> _nonManifestAssetRel = <String>[
 /// The recorded index.yaml digest (a manifest-listed member) — used to prove a
 /// TAMPERED RECORDED digest also fails rule 2 (drift from the pin side).
 const String _indexRecordedDigest =
-    'c4372f1981b57c0e1fc62f71303ee1d831061caab729a34238aee1dd47765bb9';
+    '2b9ba972dd58d7519d3edef0c1da95c0189232fd246d8003779c4f10dce9cc64';
 
 /// The v1.8 acceptance-map enumeration entry (removed to prove rule 4).
 const String _acceptanceMapEntry = '''

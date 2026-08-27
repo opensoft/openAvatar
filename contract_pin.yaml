@@ -40,20 +40,30 @@ kind: avatar-client-lab-contract-pin
 # sessions (contract-v1.11 at the 2026-07-14 check) — it is resolved at sync
 # time and MUST NEVER be hard-coded here.
 verified_against: contracts/manifest.yaml
-verified_against_version: "contract-v1.12"   # resolved + baked by sync_contracts.dart at sync time; NEVER hard-coded
+verified_against_version: "contract-v1.46"   # resolved + baked by sync_contracts.dart at sync time; NEVER hard-coded
 
 bundles:
   # ---- Bundle 1 of 2: contract-v1.7 kernel semantic set --------------------
-  # 23 manifest-listed members (manifest_cross_checked: true) + 3 vendored-but-
+  # 25 manifest-listed members (manifest_cross_checked: true) + 3 vendored-but-
   # NON-manifest kernel files (manifest_cross_checked: false — no manifest entry
   # exists for them per validate-avatar-client.py SEMANTIC_GLOBS design note 3;
   # content-addressed by recomputed per-file SHA-256 / pinned commit only).
+  #
+  # AVC-09 + AVC-10 JOINED THE KERNEL SET AT contract-v1.46 (was 23 members).
+  # `qualify-avatar-live-voice` moved exactly those two identifiers out of
+  # `interface-lock.yaml` `frozen.reserved_identifiers` into `frozen.contracts`,
+  # and both schemas are published aggregate-manifest members at contract-v1.46,
+  # so they are cross-checked at sync time like every other kernel member. They
+  # are NOT an optional widening: the resynced `fixtures/index.yaml` carries ten
+  # new gate (i) Lane 1 cases (`avc09-*`, `avc10-*`) whose `target:` names these
+  # two schema files, so `schema_conformance.dart` cannot resolve its own
+  # conformance suite without them vendored. `bundles[]` stays exactly two.
   - bundle: contract-v1.7
     role: kernel-semantic-set
     source_repo: opensoft/openxFactory
-    commit: "01960b13a6b5bd9d4d898cafea6855e081c0a562"   # exact 40-hex openxFactory commit; EMPTY pre-sync ⇒ verify_pin rule 1 fails closed; baked by sync_contracts.dart (T011)
+    commit: "046466a05590eff13819194f6ce4489798edd815"   # exact 40-hex openxFactory commit; EMPTY pre-sync ⇒ verify_pin rule 1 fails closed; baked by sync_contracts.dart (T011)
     files:
-      # --- 23 manifest-cross-checked members ---
+      # --- 25 manifest-cross-checked members ---
       - path: contracts/avatar-client/shared-definitions.schema.yaml
         manifest_cross_checked: true
         sha256: "a69d4b736bd65a517739f7d4ede514bb5a72634e9bb9690b27949e7ab19057ad"
@@ -75,6 +85,14 @@ bundles:
       - path: contracts/avatar-client/avc-08-persona-profile.schema.yaml
         manifest_cross_checked: true
         sha256: "7b42d1eb8bbdaa89d706a8359cb0e53aef569a988d841e19d6543ac56188d99c"
+      # AVC-09 / AVC-10 — released from `reserved_identifiers` to `contracts` at
+      # contract-v1.46 (see the bundle header note above).
+      - path: contracts/avatar-client/avc-09-voice-adapter-descriptor.schema.yaml
+        manifest_cross_checked: true
+        sha256: "a6ea3b65433bf284246cd555dde6cae881521ca81b745e168843381ed3b20fe6"
+      - path: contracts/avatar-client/avc-10-voice-latency-sample.schema.yaml
+        manifest_cross_checked: true
+        sha256: "ae76fea9df1e49ce4c4a83a568978e8688b5da7d072e5d18e48dd6fcdfc26d07"
       - path: contracts/avatar-client/avc-11-session-command.schema.yaml
         manifest_cross_checked: true
         sha256: "26eeb1cce04c46e3ac4637537303083eb04c79348ff5a9982cd6b36321add21e"
@@ -113,16 +131,16 @@ bundles:
         sha256: "59bfbed1633e92ee57cf6645ea2b2c22870313146916f713289ffcc359ec3454"
       - path: contracts/avatar-client/fixtures/index.yaml
         manifest_cross_checked: true
-        sha256: "c4372f1981b57c0e1fc62f71303ee1d831061caab729a34238aee1dd47765bb9"
+        sha256: "2b9ba972dd58d7519d3edef0c1da95c0189232fd246d8003779c4f10dce9cc64"
       - path: contracts/avatar-client/acceptance-map.yaml
         manifest_cross_checked: true
-        sha256: "23a5176015ab8f05d334262a6af430b0ca8e8b84ff1d335268c1b5d86ae8210f"
+        sha256: "8b9b3b0ad275477eeec99c91f4964a5d5c6212e41e6642f964c27d98c27348f9"
       - path: contracts/avatar-client/interface-lock.yaml
         manifest_cross_checked: true
-        sha256: "9f62de56d222ea521e1e7a465019f62b30d9292997288ff37d75856379653c0d"
+        sha256: "ecca6dbf1bfe26b5ad47e1ff34c14d0e48f42e11804d68f206ae6017b0296c73"
       - path: contracts/avatar-client/evidence-register.yaml
         manifest_cross_checked: true
-        sha256: "6f42422521adad8818895e6b8bb83ca9d148dc33fb9e61a8c762d5e6cca36d66"
+        sha256: "8f466d7e0140cd0da3e886a626c844801bee7794fa45d51acb79b6d9b1b6a5c7"
       # --- 3 vendored-but-NON-manifest kernel files (recomputed digest only) ---
       - path: contracts/avatar-client/redaction/denylist-patterns.yaml
         manifest_cross_checked: false
@@ -143,7 +161,7 @@ bundles:
   - bundle: contract-v1.8
     role: ui-profile-semantic-set
     source_repo: opensoft/openxFactory
-    commit: "01960b13a6b5bd9d4d898cafea6855e081c0a562"   # exact 40-hex openxFactory commit; EMPTY pre-sync ⇒ verify_pin rule 1 fails closed; baked by sync_contracts.dart (T011)
+    commit: "046466a05590eff13819194f6ce4489798edd815"   # exact 40-hex openxFactory commit; EMPTY pre-sync ⇒ verify_pin rule 1 fails closed; baked by sync_contracts.dart (T011)
     files:
       # --- the single manifest-listed v1.8 member ---
       - path: contracts/schemas/avatar-first-ui-profile.schema.yaml
