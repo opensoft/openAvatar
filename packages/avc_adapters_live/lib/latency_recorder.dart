@@ -87,6 +87,17 @@ final class LatencyRecorder {
   /// Whether [marker] has already been stamped.
   bool has(LatencyMarker marker) => _markers.containsKey(marker);
 
+  /// Milliseconds since the anchored origin, on the same scale as the markers.
+  ///
+  /// This is what an interval-closing observation is measured at when the
+  /// observation is NOT itself one of the twelve markers — it lets the end of
+  /// an interval be read without minting a thirteenth marker for it.
+  num elapsedSinceOrigin() {
+    final num origin = _originMs ??= clock.elapsedMs();
+    final num offset = clock.elapsedMs() - origin;
+    return offset < 0 ? 0 : offset;
+  }
+
   /// Anchor the monotonic origin. Called once, at the instant
   /// `broker_request_ms` is stamped — so `broker_request_ms` is always 0 and
   /// every other marker is a positive offset from it, satisfying the schema's

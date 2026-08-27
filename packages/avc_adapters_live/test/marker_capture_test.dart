@@ -141,6 +141,75 @@ void main() {
     });
   });
 
+  group('interruption_to_silence is the documented quantity', () {
+    late FakeSidebandServer server;
+    tearDown(() async => server.stop());
+
+    test('`output_audio_buffer.cleared` CLOSES the interval measured from the '
+        'issued interruption — it does not overwrite the origin marker',
+        () async {
+      server = await FakeSidebandServer.start(script: <Object>[
+        avc04(sequence: 1, eventType: 'media_authorized'),
+        const FakeServerAction.awaitClientMessage(3),
+        providerEvent('output_audio_buffer.cleared'),
+      ]);
+      final ScriptedMonotonicClock clock = ScriptedMonotonicClock();
+      final LiveSessionTransport transport = LiveSessionTransport(
+        sessionResult: grantFor(server.url),
+        connector: const WebSocketSidebandConnector(),
+        descriptor: liveAdapterDescriptor,
+        clientInstanceId: 'inst-1',
+        clock: clock,
+      );
+
+      final List<InboundFrame> frames = <InboundFrame>[];
+      await for (final InboundFrame frame in transport.frames()) {
+        frames.add(frame);
+        // Issue the interruption at t=100, then let silence land at t=250.
+        clock.set(100);
+        transport.interrupt();
+        clock.set(250);
+      }
+
+      final LatencyRecorder recorder = transport.latency;
+      expect(recorder.markers[LatencyMarker.interruption], 100,
+          reason: 'interruption_ms is the instant the client ISSUED the '
+              'interruption; the silence event must not overwrite it');
+      expect(
+        recorder.deriveIntervals()[DerivedInterval.interruptionToSilence],
+        150,
+        reason: 'silence at 250 minus interruption at 100 — the quantity the '
+            'interval is documented to carry',
+      );
+    });
+
+    test('silence with NO interruption ever issued records no interval', () {
+      // Not a zero-length interruption — not an interruption at all. An
+      // interval with no origin is omitted rather than guessed at.
+      final _StepClock clock = _StepClock();
+      final LatencyRecorder recorder =
+          LatencyRecorder(clock: clock, monotonicOrigin: 'media-leg-open');
+      recorder.anchor();
+      expect(
+        recorder.deriveIntervals()
+            .containsKey(DerivedInterval.interruptionToSilence),
+        isFalse,
+      );
+    });
+
+    test('the mapping binds the silence event to the interval, not the marker',
+        () {
+      final ProviderEventBinding binding =
+          providerEventBindingsByType['output_audio_buffer.cleared']!;
+      expect(binding.effect, ProviderEventEffect.intervalClose);
+      expect(binding.closesInterval, DerivedInterval.interruptionToSilence);
+      expect(binding.measuredFrom, LatencyMarker.interruption);
+      expect(binding.marker, isNull,
+          reason: 'stamping a marker here would overwrite the interval origin '
+              'with its end');
+    });
+  });
+
   group('derived intervals', () {
     test('the six marker-difference intervals recompute exactly as a reader '
         'would recompute them', () {

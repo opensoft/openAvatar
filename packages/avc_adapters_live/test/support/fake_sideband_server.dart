@@ -125,8 +125,15 @@ final class FakeSidebandServer {
             return;
           case FakeServerActionKind.awaitClientMessage:
             await _waitForReceived(entry.count);
+            // Dart 3 switch statements do not fall through and do not require
+            // a terminating `break` — these two `break`s are redundant to the
+            // compiler. They are here because a reviewer read this switch as
+            // unintended fallthrough, and test-support code should not need a
+            // language-version argument to be read correctly.
+            break;
           case FakeServerActionKind.sendRaw:
             socket.add(entry.raw!);
+            break;
         }
         continue;
       }

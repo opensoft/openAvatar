@@ -43,6 +43,15 @@ enum ProviderEventEffect {
   /// Moves a latency marker; never becomes a frame.
   marker,
 
+  /// CLOSES a derived interval measured from an earlier marker; never becomes a
+  /// frame.
+  ///
+  /// Distinct from [marker] because the observation is not itself one of the
+  /// twelve — it is the END of an interval whose START is. Stamping a marker
+  /// here instead would overwrite the interval's own origin and leave the
+  /// interval uncomputed.
+  intervalClose,
+
   /// Recognized, deliberately inert — neither a frame nor a marker.
   ignored,
 }
@@ -53,6 +62,8 @@ final class ProviderEventBinding {
     required this.providerType,
     required this.effect,
     this.marker,
+    this.closesInterval,
+    this.measuredFrom,
     this.deltaField,
     this.note,
   });
@@ -66,6 +77,15 @@ final class ProviderEventBinding {
   /// [ProviderEventEffect.marker] — or the marker a transcript event ALSO
   /// moves.
   final LatencyMarker? marker;
+
+  /// The derived interval this event closes, when [effect] is
+  /// [ProviderEventEffect.intervalClose].
+  final DerivedInterval? closesInterval;
+
+  /// The marker [closesInterval] is measured FROM. The interval is recorded
+  /// only if that marker has already been stamped — an interval with no origin
+  /// is not evidence, and is omitted rather than guessed at.
+  final LatencyMarker? measuredFrom;
 
   /// For a transcript-bearing event, the field carrying the text.
   ///
@@ -165,10 +185,14 @@ const List<ProviderEventBinding> providerEventBindings = <ProviderEventBinding>[
   ),
   ProviderEventBinding(
     providerType: 'output_audio_buffer.cleared',
-    effect: ProviderEventEffect.marker,
-    marker: LatencyMarker.interruption,
-    note: 'silence actually reached after an interruption — closes '
-        'interruption_to_silence',
+    effect: ProviderEventEffect.intervalClose,
+    closesInterval: DerivedInterval.interruptionToSilence,
+    measuredFrom: LatencyMarker.interruption,
+    note: 'silence ACTUALLY REACHED after an interruption. This CLOSES '
+        '`interruption_to_silence_ms`; it does NOT stamp `interruption_ms`, '
+        'which is the instant the client ISSUED the interruption. Stamping it '
+        'here would overwrite the interval\'s own origin with its end and '
+        'leave the documented quantity uncomputed',
   ),
 
   // ---------------------------------------------------------------------
