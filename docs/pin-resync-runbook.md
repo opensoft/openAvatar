@@ -124,6 +124,38 @@ LANDED (`adopt-avatar-client-lab-candidates`) and the retirement is **complete**
    fidelity + counts are machine-checked upstream by
    `validate-avatar-client.py::check_capability_scenario_register`.
 
+## Reading a vendored file's own prose (it is upstream's, not ours)
+
+Everything under `packages/avc_contracts/assets/` is a **byte-exact copy of an
+openxFactory file**, reproduced by `sync_contracts.dart` and content-addressed by
+the pin. Two consequences that look like defects in review and are not:
+
+1. **Paths and scripts a vendored file names are openxFactory paths.** For
+   example the vendored `interface-lock.yaml` header cites
+   `scripts/validate-avatar-client.py` as what machine-checks its
+   `frozen.contracts` / `frozen.reserved_identifiers` pair. That validator lives
+   upstream and runs upstream; it is *correctly* absent here. Never "fix" such a
+   reference by editing vendored bytes — that is precisely the drift
+   `boundary_check.dart` (gate vii) rejects, and it would break the pin digest.
+   Upstream prose is corrected upstream and arrives here only via a re-sync.
+
+2. **`kernel-handoff.yaml` is a FROZEN contract-v1.7 record, not a live index.**
+   It self-declares `contract_bundle_version: contract-v1.7`,
+   `annotated_tag: contract-v1.7`, and `change_id:
+   define-avatar-client-contract-kernel`, and it has exactly one commit in its
+   upstream history — its contract-v1.7 realization. Its `per_file_digests`
+   block and its `compatibility_instructions` ("recompute sha256 over each file
+   … a mismatch means the copy is stale or tampered and MUST be rejected") are
+   scoped to **that tag**, whose commit is `ddff475f`. Verified 2026-08-27: all
+   23 recorded digests match `ddff475f` exactly. Against a later pinned commit
+   four of them differ (`interface-lock.yaml`, `acceptance-map.yaml`,
+   `fixtures/index.yaml`, `evidence-register.yaml`) — that is the record
+   describing contract-v1.7, not drift. Do **not** replay its instructions
+   against the currently pinned tree, and do not expect a re-sync to move it.
+   The live per-file check is `verify_pin` (gate ii) against
+   `contract_pin.yaml`; the live upstream index is openxFactory's
+   `contracts/manifest.yaml`, cross-checked at sync time.
+
 ## Notes
 
 - **Boundary (gate vii)**: never edit a neutral vendored artifact from the app;
