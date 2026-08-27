@@ -24,6 +24,11 @@ workspace:
   - packages/avc_contracts
   - packages/avc_session
   - packages/avc_adapters_fixture
+  # The LIVE realization of the SessionTransport port (qualify-avatar-live-voice
+  # §6.4.3). PURE Dart like the fixture adapters, and a member for the same
+  # reason: `melos run ci`'s pure-package `test` step discovers workspace
+  # members, and the import-split guard scans it to prove it stays Flutter-free.
+  - packages/avc_adapters_live
   - packages/avatar_view
   - packages/ui_kit
   - packages/app
@@ -77,7 +82,8 @@ melos:
     guard-import-split:
       description: >
         T005 pure/Flutter import-split guard — fails if any PURE package
-        (avc_contracts, avc_session, avc_adapters_fixture) imports package:flutter.
+        (avc_contracts, avc_session, avc_adapters_fixture, avc_adapters_live)
+        imports package:flutter.
       run: dart run packages/avc_contracts/tool/import_split_check.dart
 
     guard-determinism:
@@ -243,6 +249,21 @@ melos:
         `packages/*/lib/**`. Offline; exits non-zero naming each violated condition.
       run: dart run packages/avc_contracts/tool/demo_release_surface_gate.dart
 
+    gate-live-adapter-conformance:
+      description: >
+        Additive live-adapter conformance gate (change qualify-avatar-live-voice
+        §6.4.3) — PLATFORM-AGNOSTIC (it reads the vendored schemas and evaluates
+        in memory), so it is a safe member of BOTH `ci` and `ci-agnostic`,
+        appended AFTER the existing gates so no pre-existing guard, gate or test
+        changes semantics or order. Validates, through the REAL draft-2020-12
+        validator against the VENDORED pinned schemas: the live adapter's AVC-09
+        descriptor, and the AVC-10 samples its recorder actually emits across the
+        gated platforms. Also asserts the two ring rules that are schema-legal but
+        ring-refused — the descriptor declares `broker_held_server_key` custody,
+        and it does not claim `approved` without measured latency evidence.
+        Offline, zero network; exits non-zero naming each non-conformance.
+      run: dart run packages/avc_adapters_live/tool/live_adapter_conformance.dart
+
     build-linux-releases:
       description: >
         OUTSIDE the `ci` / `ci-agnostic` aggregates (a heavy Linux-only packaging
@@ -291,6 +312,7 @@ melos:
         - gate-fail-closed-seam
         - gate-evidence-completeness
         - gate-demo-release-surface
+        - gate-live-adapter-conformance
         - test
 
     ci:
@@ -332,5 +354,6 @@ melos:
         - gate-fail-closed-seam
         - gate-evidence-completeness
         - gate-demo-release-surface
+        - gate-live-adapter-conformance
         - test
         - test-flutter

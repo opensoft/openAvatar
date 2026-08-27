@@ -1,0 +1,52 @@
+# avc_adapters_live — PURE Dart. NO Flutter dependency (proven by the T005
+# import-split guard, which scans this package). The LIVE realization of the
+# `SessionTransport` port: it decodes a broker-issued sideband stream into the
+# SAME `InboundFrame` union the fixture transport emits, so the reducer and the
+# UI are untouched (SC-011 / FR-035).
+#
+# THE OWNED SURFACE HOLDS NO SOCKET. `lib/` opens no WebSocket, no HttpClient
+# and no peer connection: the wire is reached through the injected
+# `SidebandConnector` seam (control_channel_seam.dart), exactly as the
+# determinism guard's own failure message prescribes ("move network use behind a
+# seam"). That keeps gate (vii) `production_boundary_gate` green over
+# `packages/*/lib/**` WITHOUT any change to the gate, and it is what lets the
+# tests drive the adapter over a REAL local socket from `test/` (which the gate
+# does not scan, because test code is not shipped).
+#
+# This package holds NO provider credential. It authenticates with the AVC-02
+# grant's short-lived `control_channel.control_credential` and never a provider
+# key — the client holds no key by constitution (AVC-09
+# `authorization_mode: broker_held_server_key`).
+name: avc_adapters_live
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.12.0
+
+dependencies:
+  # Workspace-internal (resolved from the pub workspace — no published version
+  # to pin). The live adapter implements the avc_session `SessionTransport` port
+  # and emits its `InboundFrame` union; it decodes the avc_contracts sealed AVC
+  # envelopes and adapts them through the existing `.fromEnvelope` seam.
+  avc_contracts: any
+  avc_session: any
+
+dev_dependencies:
+  lints: ^5.0.0
+  test: ^1.25.0
+  # The SC-011 zero-reducer-change proof folds ONE scenario through BOTH the
+  # fixture transport and this live one and asserts the two normalized
+  # view-states are byte-identical. That comparison is the whole proof, so the
+  # fixture adapters are a test-only dependency here.
+  avc_adapters_fixture: any
+  # Exact-pinned (bench law), mirroring avc_contracts' own dev pins. Both are
+  # already the resolved transitive versions in the shared root lockfile, so
+  # promoting them to direct dev deps here does not move the lock.
+  #   * json_schema — the tool/ conformance gate validates the emitted AVC-10
+  #     samples and the AVC-09 descriptor against the VENDORED draft-2020-12
+  #     schemas (never a hand-rolled shape check).
+  #   * yaml — those vendored schemas are YAML on disk and are read, never
+  #     rewritten.
+  json_schema: 5.2.2
+  yaml: 3.1.3
