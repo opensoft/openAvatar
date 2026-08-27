@@ -358,6 +358,36 @@ void main() {
       );
     });
 
+    test('the revocation stop is recorded as teardown_to_terminal — the '
+        'interval that pairs with the marker it stamps', () async {
+      server = await FakeSidebandServer.start(script: <Object>[
+        avc04(sequence: 1, eventType: 'media_authorized'),
+        avc04(sequence: 2, eventType: 'revocation'),
+      ]);
+      final ScriptedMonotonicClock clock = ScriptedMonotonicClock();
+      final LiveSessionTransport transport = LiveSessionTransport(
+        sessionResult: grantFor(server.url),
+        connector: const WebSocketSidebandConnector(),
+        descriptor: liveAdapterDescriptor,
+        clientInstanceId: 'inst-1',
+        clock: clock,
+      );
+
+      await transport.frames().toList();
+
+      final Map<DerivedInterval, num> derived =
+          transport.latency.deriveIntervals();
+      expect(transport.latency.has(LatencyMarker.teardown), isTrue);
+      expect(derived.containsKey(DerivedInterval.teardownToTerminal), isTrue);
+      expect(
+        derived.containsKey(DerivedInterval.interruptionToSilence),
+        isFalse,
+        reason: 'interruption_to_silence anchors on interruption_ms, which a '
+            'revocation does not stamp — publishing it here would give a '
+            'reader an interval with no marker to tie it back to',
+      );
+    });
+
     test('after revocation, requireOpen refuses with AuthorizationRevoked',
         () async {
       server = await FakeSidebandServer.start(script: <Object>[
