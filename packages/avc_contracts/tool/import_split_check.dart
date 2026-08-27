@@ -2,9 +2,19 @@
 //
 // The analyzer alone cannot express "THIS subset of workspace packages must not
 // import package:flutter", so this standalone guard enforces the split: it FAILS
-// CLOSED if any of the three PURE packages (avc_contracts, avc_session,
-// avc_adapters_fixture) imports (or exports) package:flutter. The three Flutter
-// packages (avatar_view, ui_kit, app) are intentionally NOT scanned.
+// CLOSED if any of the FOUR PURE packages (avc_contracts, avc_session,
+// avc_adapters_fixture, avc_adapters_live) imports (or exports) package:flutter.
+// The three Flutter packages (avatar_view, ui_kit, app) are intentionally NOT
+// scanned.
+//
+// `avc_adapters_live` joined the scanned set in `qualify-avatar-live-voice`
+// §6.4.3. It is a PURE package by design and by requirement: the live transport
+// is written platform-neutral, with the per-platform differences (the socket
+// binding, and later the WebRTC media plane) pushed out to the embedder through
+// injected seams. Scanning it here is what keeps that true — the gated delivery
+// platforms are Windows desktop and web canvas, while CI runs Linux, so a
+// Flutter or dart:ui dependency creeping into the adapter would not be caught by
+// the platform it is qualified on.
 //
 // Runs offline, uses only file I/O, is platform-agnostic — wired into
 // `melos run ci` and becomes a first-class static-guard CI step in T100/T101
@@ -18,6 +28,7 @@ const List<String> _purePackages = <String>[
   'packages/avc_contracts',
   'packages/avc_session',
   'packages/avc_adapters_fixture',
+  'packages/avc_adapters_live',
 ];
 
 const List<String> _scanSubdirs = <String>['lib', 'test', 'tool'];
@@ -75,8 +86,9 @@ void main() {
 
   if (violations.isEmpty) {
     stdout.writeln(
-      'import_split_check: OK — no package:flutter import in the 3 pure '
-      'packages ($scannedFiles .dart files scanned).',
+      'import_split_check: OK — no package:flutter import in the '
+      '${_purePackages.length} pure packages '
+      '($scannedFiles .dart files scanned).',
     );
     return;
   }
