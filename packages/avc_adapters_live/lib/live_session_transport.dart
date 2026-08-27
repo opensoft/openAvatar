@@ -349,7 +349,7 @@ final class LiveSessionTransport implements SessionTransport {
     // carries no `event_type` and no provider `type`.
     if (decoded.containsKey('state_revision') &&
         decoded.containsKey('last_event_sequence')) {
-      return Avc12SnapshotFrame.fromEnvelope(StateSnapshot.fromJson(decoded));
+      return _decodeAvc12(decoded);
     }
 
     // An AVC-04 authoritative/observation envelope from the broker or control
@@ -367,6 +367,45 @@ final class LiveSessionTransport implements SessionTransport {
       'a sideband message carried neither an AVC envelope discriminator nor a '
       'provider event `type`',
     );
+  }
+
+  /// Decode an AVC-12 snapshot — the recovery / barrier frame.
+  ///
+  /// Two obligations beyond parsing:
+  ///
+  ///   * PARSE FAILURES BECOME A TYPED REFUSAL. A malformed snapshot would
+  ///     otherwise surface as a bare `FormatException` / `ArgumentError`,
+  ///     escaping the fail-closed taxonomy a caller switches on to tell a
+  ///     governed refusal from a retryable transport fault.
+  ///
+  ///   * THE BARRIER ADVANCES THE ORDERING CURSOR. The snapshot's
+  ///     `last_event_sequence` is the recovery cursor: everything at or below
+  ///     it is already applied. Without folding it into [_lastSequence], the
+  ///     transport would keep enforcing monotonicity against a STALE cursor and
+  ///     happily pass an event that regresses behind the barrier — e.g. after a
+  ///     snapshot at 5, an event at 3 would pass because the last event seen
+  ///     was 1. The cursor only ever moves FORWARD, so a snapshot that lags the
+  ///     events already folded cannot rewind it.
+  InboundFrame _decodeAvc12(Map<String, Object?> json) {
+    final StateSnapshot snapshot;
+    try {
+      snapshot = StateSnapshot.fromJson(json);
+    } on FormatException catch (error) {
+      throw UndecodableMessage(
+        'an AVC-12 snapshot failed to parse: ${error.message}',
+      );
+    } on ArgumentError {
+      throw const UndecodableMessage(
+        'an AVC-12 snapshot carried a value outside a closed vocabulary',
+      );
+    }
+
+    final int? last = _lastSequence;
+    if (last == null || snapshot.lastEventSequence > last) {
+      _lastSequence = snapshot.lastEventSequence;
+    }
+
+    return Avc12SnapshotFrame.fromEnvelope(snapshot);
   }
 
   InboundFrame _decodeAvc04(Map<String, Object?> json) {
@@ -466,6 +505,20 @@ final class LiveSessionTransport implements SessionTransport {
         _recorder.stamp(binding.marker!);
         return null;
 
+      case ProviderEventEffect.intervalClose:
+        // Record the interval only when its origin marker was actually
+        // stamped. Silence reached with no interruption ever issued is not a
+        // zero-length interruption — it is not an interruption at all, and an
+        // interval with no origin is omitted rather than guessed at.
+        final num? origin = _recorder.markers[binding.measuredFrom];
+        if (origin != null) {
+          _recorder.recordInterval(
+            binding.closesInterval!,
+            _recorder.elapsedSinceOrigin() - origin,
+          );
+        }
+        return null;
+
       case ProviderEventEffect.ignored:
         return null;
 
@@ -483,14 +536,33 @@ final class LiveSessionTransport implements SessionTransport {
         }
         _requireMonotonic(sequence);
 
-        final Object? text = json[binding.deltaField];
+        // The text field is REQUIRED, and its absence is refused rather than
+        // coerced to ''. Coercing would accept wire-shape drift silently: a
+        // provider or broker regression that stopped carrying the delta would
+        // surface as a stream of empty transcript segments — a fault that
+        // looks like a quiet conversation instead of like a fault. That is the
+        // exact failure mode the refused-not-dropped rule exists to prevent.
+        //
+        // An EMPTY string is legal and is NOT refused: providers do emit
+        // zero-length deltas, and the observation "the provider sent nothing
+        // this tick" is different from "the field was missing".
+        final String? field = binding.deltaField;
+        final Object? text = field == null ? null : json[field];
+        if (text is! String) {
+          throw UndecodableMessage(
+            'provider event `$type` carried no string `$field` — a '
+            'transcript-bearing event without its text field is wire drift, '
+            'and coercing it to an empty segment would hide the regression '
+            'behind a silent conversation',
+          );
+        }
         return Avc04EventFrame(
           sequence: sequence,
           eventType: EventType.transcriptSegment.wire,
           eventClass: EventClass.observation.wire,
           producer: 'provider',
           payload: <String, Object?>{
-            'segment': text is String ? text : '',
+            'segment': text,
             'provider_event_type': type,
             if (json['item_id'] is String) 'item_id': json['item_id'],
           },

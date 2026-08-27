@@ -11,6 +11,9 @@
 library;
 
 import 'package:avc_adapters_live/avc_adapters_live.dart';
+// The frame types the positive control asserts on (an empty delta is legal).
+import 'package:avc_session/avc_session.dart'
+    show Avc04EventFrame, InboundFrame;
 import 'package:test/test.dart';
 
 import 'support/fake_sideband_server.dart';
@@ -217,6 +220,101 @@ void main() {
     });
   });
 
+  group('transcript wire drift', () {
+    late FakeSidebandServer server;
+    tearDown(() async => server.stop());
+
+    test('a transcript event MISSING its text field is refused, not coerced to '
+        'an empty segment', () async {
+      // Coercing would surface a provider/broker regression as a stream of
+      // empty segments — a fault that looks like a quiet conversation.
+      server = await FakeSidebandServer.start(script: <Object>[
+        <String, Object?>{
+          'type': 'response.output_audio_transcript.delta',
+          'sequence': 1,
+        },
+      ]);
+      await expectLater(drain(server), throwsA(isA<UndecodableMessage>()));
+    });
+
+    test('a transcript event whose text field is NOT a string is refused',
+        () async {
+      server = await FakeSidebandServer.start(script: <Object>[
+        <String, Object?>{
+          'type': 'response.output_audio_transcript.delta',
+          'sequence': 1,
+          'delta': <String, Object?>{'unexpected': 'object'},
+        },
+      ]);
+      await expectLater(drain(server), throwsA(isA<UndecodableMessage>()));
+    });
+
+    test('a terminal transcript event carrying `delta` instead of its declared '
+        '`transcript` field is refused', () async {
+      // Each event names the field it carries; reading the wrong one would be
+      // exactly the drift this refusal exists to catch.
+      server = await FakeSidebandServer.start(script: <Object>[
+        providerEvent('response.output_audio_transcript.done',
+            sequence: 1, delta: 'text-under-the-wrong-key'),
+      ]);
+      await expectLater(drain(server), throwsA(isA<UndecodableMessage>()));
+    });
+
+    test('an EMPTY string delta is legal and is NOT refused', () async {
+      // "the provider sent nothing this tick" is a real observation, and is
+      // different from "the field was missing".
+      server = await FakeSidebandServer.start(script: <Object>[
+        providerEvent('response.output_audio_transcript.delta',
+            sequence: 1, delta: ''),
+      ]);
+      final LiveSessionTransport transport = LiveSessionTransport(
+        sessionResult: grantFor(server.url),
+        connector: const WebSocketSidebandConnector(),
+        descriptor: liveAdapterDescriptor,
+        clientInstanceId: 'inst-1',
+      );
+      final List<InboundFrame> frames = await transport.frames().toList();
+      expect(frames, hasLength(1));
+      expect((frames.single as Avc04EventFrame).payload!['segment'], '');
+    });
+  });
+
+  group('malformed AVC-12 snapshot', () {
+    late FakeSidebandServer server;
+    tearDown(() async => server.stop());
+
+    test('a snapshot with a non-integer cursor is a TYPED refusal, not a bare '
+        'FormatException', () async {
+      server = await FakeSidebandServer.start(script: <Object>[
+        <String, Object?>{
+          'logical_session_id': 'sess-1',
+          'last_event_sequence': 'not-an-int',
+          'state_revision': 1,
+        },
+      ]);
+      await expectLater(
+        drain(server),
+        throwsA(isA<UndecodableMessage>()),
+        reason: 'a caller switches on the refusal taxonomy to tell a governed '
+            'refusal from a retryable transport fault; an untyped throw '
+            'escapes that',
+      );
+    });
+
+    test('a snapshot carrying a value outside a closed vocabulary is a typed '
+        'refusal', () async {
+      server = await FakeSidebandServer.start(script: <Object>[
+        <String, Object?>{
+          'logical_session_id': 'sess-1',
+          'last_event_sequence': 3,
+          'state_revision': 1,
+          'control_health': 'gloriously_undefined',
+        },
+      ]);
+      await expectLater(drain(server), throwsA(isA<UndecodableMessage>()));
+    });
+  });
+
   group('ordering', () {
     late FakeSidebandServer server;
     tearDown(() async => server.stop());
@@ -233,6 +331,54 @@ void main() {
       server = await FakeSidebandServer.start(script: <Object>[
         avc04(sequence: 2, eventType: 'media_authorized'),
         avc04(sequence: 2, eventType: 'lifecycle_transition'),
+      ]);
+      await expectLater(drain(server), throwsA(isA<SequenceViolation>()));
+    });
+
+    test('an event that regresses BEHIND the snapshot barrier is refused',
+        () async {
+      // The bug this pins: with the cursor left at the last EVENT (1) rather
+      // than advanced to the snapshot barrier (5), an event at 3 passes the
+      // monotonic check while sitting behind a barrier that declares
+      // everything through 5 already applied.
+      server = await FakeSidebandServer.start(script: <Object>[
+        avc04(sequence: 1, eventType: 'media_authorized'),
+        avc12(lastEventSequence: 5, stateRevision: 2),
+        avc04(sequence: 3, eventType: 'lifecycle_transition'),
+      ]);
+      await expectLater(drain(server), throwsA(isA<SequenceViolation>()));
+    });
+
+    test('an event exactly AT the barrier is refused; the next one past it is '
+        'accepted', () async {
+      server = await FakeSidebandServer.start(script: <Object>[
+        avc12(lastEventSequence: 5, stateRevision: 2),
+        avc04(sequence: 5, eventType: 'media_authorized'),
+      ]);
+      await expectLater(drain(server), throwsA(isA<SequenceViolation>()));
+
+      final FakeSidebandServer ok = await FakeSidebandServer.start(script: <Object>[
+        avc12(lastEventSequence: 5, stateRevision: 2),
+        avc04(sequence: 6, eventType: 'media_authorized'),
+      ]);
+      addTearDown(ok.stop);
+      final LiveSessionTransport transport = LiveSessionTransport(
+        sessionResult: grantFor(ok.url),
+        connector: const WebSocketSidebandConnector(),
+        descriptor: liveAdapterDescriptor,
+        clientInstanceId: 'inst-1',
+      );
+      expect(await transport.frames().toList(), hasLength(2));
+    });
+
+    test('a snapshot that LAGS the events already folded does not rewind the '
+        'cursor', () async {
+      // The cursor only ever moves forward, so a stale snapshot cannot reopen
+      // a window that has already closed.
+      server = await FakeSidebandServer.start(script: <Object>[
+        avc04(sequence: 9, eventType: 'media_authorized'),
+        avc12(lastEventSequence: 2, stateRevision: 1),
+        avc04(sequence: 5, eventType: 'lifecycle_transition'),
       ]);
       await expectLater(drain(server), throwsA(isA<SequenceViolation>()));
     });
