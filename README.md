@@ -4,7 +4,8 @@ The neutral avatar client of the xFactory family: the reference
 implementation of openxFactory's `avatar-first-ui` standard and the
 avatar-client (AVC) contract kernel. A Flutter/melos monorepo — the
 packages under `packages/` cover the app shell, avatar view, AVC
-contracts, session runtime, fixture adapters, and UI kit.
+contracts, session runtime, fixture adapters, the live transport adapter,
+and UI kit.
 
 ## Provenance
 
