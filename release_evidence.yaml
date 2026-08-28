@@ -85,9 +85,9 @@ elements:
   - id: RE-01
     element: source_revision
     status: satisfied_by_run
-    commit: "fba547d3795f478d16be3eac3fa160ef61fda7c9"
+    commit: "000657a91c139cc604f1a9158f3ff24dbe72cd87"
     branch: "feat/release-evidence"
-    committed_at: "2026-08-28T13:09:41-04:00"
+    committed_at: "2026-08-28T13:40:41-04:00"
     worktree_clean_at_generation: true
     worktree_clean_excludes: [release_evidence.yaml]
     commands:
@@ -379,13 +379,13 @@ elements:
       it; the evidence understated the suite it is evidence of. A number that
       has to be remembered is a number that goes stale.
     suites_reporting_all_tests_passed: 11
-    total_tests_passed: 564
-    per_suite_counts: [7, 8, 30, 27, 66, 178, 69, 138, 13, 4, 24]
+    total_tests_passed: 571
+    per_suite_counts: [7, 8, 30, 27, 66, 185, 69, 138, 13, 4, 24]
     verification:
       - label: "melos run ci-release-evidence"
         command: "dart run melos run ci-release-evidence"
         exit_code: 0
-        output_sha256: "79abed3754b4828e9f6a4c64714256fdd3bd116d95135baf7a6dc9ea02fd5ed8"
+        output_sha256: "658cdbdd090eb9b2cf5d479e47c55af6023a78518747f7375d3d95227de5e9be"
         summary: >-
           SUCCESS
     note: >-
@@ -420,9 +420,12 @@ elements:
         workflow is PARSED AS YAML — so comments are discarded before the search
         begins — and only a step's `uses:` naming a signing action, or a `run:`
         script in which a signing tool is the COMMAND BEING EXECUTED, counts.
-        `echo "codesign …"` does not, because the command is `echo`. For the web
-        half: a web/ entrypoint or a host deployment descriptor to serve a CSP
-        from. BOTH SETS ARE EMPTY.
+        `echo "codesign …"` does not, because the command is `echo`. A `uses:`
+        qualifies by EXACT owner/repo against a list of known signing actions,
+        or by WHOLE-TOKEN match on a signing tool name — never by substring, so
+        `design-tokens`, `assign-reviewer` and the common `sign-in` action are
+        not mistaken for code signing. For the web half: a web/ entrypoint or a
+        host deployment descriptor to serve a CSP from. BOTH SETS ARE EMPTY.
       why_it_is_conservative: >-
         An earlier version searched the workflow's RAW TEXT, which a comment or
         an echo would have satisfied — unblocking the one element whose job is
