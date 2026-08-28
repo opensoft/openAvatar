@@ -40,8 +40,12 @@
 //     VENDORED, DIGEST-PINNED copy of that contract rather than hardcoding a
 //     prefix rule — the exemption set is content-addressed by `contract_pin.yaml`
 //     and re-verified by gate (ii), so widening it means moving a pinned digest.
-//     It is EXACT-STRING membership, never a prefix match: `SENTINEL_`-shaped
-//     text that is not a declared bounded form is still a finding. The contract
+//     It is EXACT-TOKEN membership, never a substring or prefix test:
+//     `SENTINEL_`-shaped text that is not a declared bounded form is still a
+//     finding, and so is a SUPERSTRING of one — `SENTINEL_PROVKEY_0000000000`
+//     is exempt, `SENTINEL_PROVKEY_0000000000EXTRA` is not. A substring test
+//     would have let a real credential be waved through by appending to a
+//     sentinel, which is the opposite of bounding the exemption. The contract
 //     is deliberate that `us_ssn` and `jwt_token` have NO permitted form, so
 //     those classes always fail closed; this scan adds no exemption for them.
 //     MISSING FILE FAILS CLOSED: if the vendored contract cannot be read, the
@@ -149,7 +153,72 @@ Set<String> _loadPermittedSentinels() {
     );
     exit(2);
   }
+
+  // The tokenizer below derives its alphabet from these forms, and that
+  // guarantee holds only while no form carries whitespace: a form containing a
+  // space would put the space in the alphabet and let two adjacent tokens merge
+  // into one, which is exactly how a superstring could sneak back in. No
+  // declared form has whitespace today; if one ever does, fail rather than
+  // silently weaken the exemption.
+  final Iterable<String> spaced =
+      forms.where((String f) => RegExp(r'\s').hasMatch(f));
+  if (spaced.isNotEmpty) {
+    stderr.writeln(
+      'secret_scan: FAIL — bounded form(s) containing whitespace in '
+      '"$_sentinelsAsset": ${spaced.join(', ')}. The exemption tokenizer '
+      'derives its alphabet from the declared forms, and whitespace in a form '
+      'would let adjacent tokens merge — weakening exact-token matching into '
+      'something a superstring could satisfy. Refusing to run.',
+    );
+    exit(2);
+  }
   return forms;
+}
+
+/// Every character appearing in ANY declared bounded form. Token boundaries are
+/// the characters NOT in this set, so the alphabet comes from the contract
+/// rather than from a hardcoded guess — a new sentinel shape cannot fall
+/// outside the tokenizer without also changing the pinned digest.
+Set<int> _sentinelAlphabet(Set<String> forms) {
+  final Set<int> chars = <int>{};
+  for (final String f in forms) {
+    chars.addAll(f.codeUnits);
+  }
+  return chars;
+}
+
+/// Whether [matched] is exempt: it must contain a WHOLE TOKEN exactly equal to
+/// a declared bounded form.
+///
+/// THIS IS NOT A SUBSTRING TEST, AND THE DIFFERENCE IS THE WHOLE POINT. A
+/// substring test (`forms.any(matched.contains)`) exempts anything that merely
+/// CONTAINS a sentinel — so a real credential built by appending to one, or by
+/// prefixing one, would be waved through by the very mechanism meant to bound
+/// the exemption. Matching whole tokens instead means `SENTINEL_PROVKEY_0000000000`
+/// is exempt while `SENTINEL_PROVKEY_0000000000EXTRA` and
+/// `sk-SENTINEL_PROVKEY_0000000000` are findings, because neither yields a token
+/// equal to a declared form.
+///
+/// Tokens are needed rather than whole-match equality because a match usually
+/// carries scaffolding: `assigned-opaque-secret` matches `api_key: "<value>"`,
+/// so the declared form is a token inside the match, never the match itself.
+bool _isPermittedSentinel(
+  String matched,
+  Set<String> forms,
+  Set<int> alphabet,
+) {
+  final StringBuffer token = StringBuffer();
+  for (final int unit in matched.codeUnits) {
+    if (alphabet.contains(unit)) {
+      token.writeCharCode(unit);
+      continue;
+    }
+    if (token.isNotEmpty) {
+      if (forms.contains(token.toString())) return true;
+      token.clear();
+    }
+  }
+  return token.isNotEmpty && forms.contains(token.toString());
 }
 
 /// One named secret shape.
@@ -244,11 +313,17 @@ const List<_Pattern> _patterns = <_Pattern>[
 ];
 
 /// The digest of the table, so recorded evidence pins the exact patterns that
-/// produced it. Canonical form: `id source` per pattern, newline-joined, in
-/// declaration order.
+/// produced it. Canonical form: `id`, U+0000, `source` per pattern, joined by
+/// newlines, in declaration order.
+///
+/// The separator is written as the ESCAPE `\u0000`, never as a raw NUL byte in
+/// this file — a real NUL breaks editors, diff tools and some Windows tooling.
+/// It is the right separator all the same: no pattern id and no expression
+/// source can contain U+0000, so no two distinct tables can canonicalize to the
+/// same string.
 String patternSetSha256() {
   final String canonical =
-      _patterns.map((_Pattern p) => '${p.id} ${p.source}').join('\n');
+      _patterns.map((_Pattern p) => '${p.id}\u0000${p.source}').join('\n');
   return sha256.convert(utf8.encode(canonical)).toString();
 }
 
@@ -280,6 +355,7 @@ void main(List<String> args) {
   }
 
   final Set<String> permittedSentinels = _loadPermittedSentinels();
+  final Set<int> alphabet = _sentinelAlphabet(permittedSentinels);
 
   final List<_Finding> findings = <_Finding>[];
   var filesScanned = 0;
@@ -337,10 +413,10 @@ void main(List<String> args) {
 
         final String matched = m.group(0)!;
 
-        // Header note (1): EXACT-STRING membership in the pinned contract's
-        // declared bounded forms. A `SENTINEL_`-shaped literal that is not one
-        // of those exact strings is still a finding.
-        if (permittedSentinels.any(matched.contains)) {
+        // Header note (1): EXACT-TOKEN membership in the pinned contract's
+        // declared bounded forms — never a substring test, so a value that
+        // merely CONTAINS a sentinel is still a finding.
+        if (_isPermittedSentinel(matched, permittedSentinels, alphabet)) {
           sentinelExemptions++;
           continue;
         }

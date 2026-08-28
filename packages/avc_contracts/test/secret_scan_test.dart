@@ -4,10 +4,16 @@
 // Every case below plants a SYNTHETIC credential in an isolated scratch tree
 // and asserts the tool FAILS on it, then asserts the complements: that the
 // contract-declared bounded sentinels pass, that a `SENTINEL_`-shaped string
-// which is NOT a declared bounded form still fails (the exemption is
-// exact-string, not prefix), that a missing or empty sentinel contract fails
-// the scan CLOSED rather than opening it, and that the real repository tree is
-// clean.
+// which is NOT a declared bounded form still fails, that a SUPERSTRING or a
+// PREFIXED form of a declared sentinel still fails (the exemption is
+// EXACT-TOKEN — a substring test would let a real credential through by
+// building it out of a sentinel), that a missing or empty sentinel contract
+// fails the scan CLOSED rather than opening it, and that the real repository
+// tree is clean.
+//
+// One case per pattern, and a completeness test that asks the SCANNER which
+// patterns exist rather than restating the list — so an expression can never
+// again ship without a case proving it still fires.
 //
 // NOTE ON THIS FILE'S OWN TEXT — why there is no allowlist entry for it.
 // `determinism_guard.dart` exempts `boundary_check_test.dart` by basename
@@ -44,6 +50,11 @@ final String _secretScanAbs = _resolveToolAbs('secret_scan.dart');
 /// A filler body of [n] characters. Keeping the body out of the source literal
 /// is what lets this file be scanned rather than exempted.
 String _body(int n, [String c = 'A']) => c * n;
+
+/// Populated by the planted-credential group, consumed by the completeness
+/// test. Kept as state rather than a constant so the two can never disagree
+/// about what was actually exercised.
+Set<String> plantedPatternIds = <String>{};
 
 /// The vendored contract path the tool reads its permitted forms from, relative
 /// to the scan root — mirrored into each scratch tree.
@@ -104,16 +115,26 @@ String _out(ProcessResult r) => '${r.stdout}${r.stderr}';
 void main() {
   group('the gate catches a planted credential', () {
     // pattern id -> the synthetic literal planted for it, composed at runtime.
+    // EVERY id in the scanner's table must appear here; the completeness test
+    // at the bottom of this file fails if one is ever added without a case.
     final Map<String, String> cases = <String, String>{
       'openai-api-key': 'sk-${_body(32)}',
       'anthropic-api-key': 'sk-' 'ant-${_body(24)}',
       'stripe-secret-key': 'sk_' 'live_${_body(24)}',
       'aws-access-key-id': 'AKI' 'A${_body(16)}',
       'github-token': 'ghp' '_${_body(36)}',
+      'github-fine-grained-pat': 'github' '_pat_${_body(62)}',
       'google-api-key': 'AIz' 'a${_body(35)}',
       'slack-token': 'xox' 'b-${_body(16)}',
+      'azure-storage-key': 'Account' 'Key=${_body(44)}',
       'private-key-pem': '-----BEGIN RSA PRIVATE ' 'KEY-----',
+      'json-web-token': 'eyJ' '${_body(20)}.eyJ${_body(20)}.${_body(20)}',
+      'basic-auth-url': 'https:' '//user:${_body(16)}@example.invalid',
+      'assigned-opaque-secret': 'client_secret: ' '"${_body(32, 'B')}"',
     };
+
+    /// Shared with the completeness test below.
+    plantedPatternIds = cases.keys.toSet();
 
     cases.forEach((String patternId, String planted) {
       test('$patternId is REJECTED', () {
@@ -130,17 +151,6 @@ void main() {
         expect(_out(r), contains('lib/planted.dart'),
             reason: 'the finding names the offending file');
       });
-    });
-
-    test('a secret-named key assigned a long opaque literal is REJECTED', () {
-      final Directory root = _newScratchTree();
-      _write(root, 'config/app.yaml',
-          'client_secret: "${_body(32, 'B')}"\n');
-
-      final ProcessResult r = _scan(root);
-
-      expect(r.exitCode, isNot(0), reason: _out(r));
-      expect(_out(r), contains('assigned-opaque-secret'));
     });
 
     test('a committed private-key FILE is REJECTED on its name alone', () {
@@ -170,7 +180,7 @@ void main() {
     });
   });
 
-  group('the exemption is exact-string and contract-driven', () {
+  group('the exemption is exact-token and contract-driven', () {
     test('a contract-declared bounded sentinel PASSES', () {
       final Directory root = _newScratchTree();
       _write(root, 'fixtures/case.yaml',
@@ -181,6 +191,36 @@ void main() {
       expect(r.exitCode, 0, reason: _out(r));
       expect(_out(r), contains('secret_scan: OK'));
       expect(_out(r), contains('1 match(es) exempted'));
+    });
+
+    test('a SUPERSTRING of a declared bounded form is REJECTED', () {
+      final Directory root = _newScratchTree();
+      // The declared form with extra characters appended. A substring-based
+      // exemption would wave this through — which is exactly how a real
+      // credential could be smuggled past the mechanism meant to BOUND the
+      // exemption, by building it out of a sentinel.
+      _write(root, 'fixtures/case.yaml',
+          'provider_api_key: "SENTINEL_PROVKEY_${_body(10, '0')}EXTRA"\n');
+
+      final ProcessResult r = _scan(root);
+
+      expect(r.exitCode, isNot(0),
+          reason: 'exemption is EXACT-TOKEN: a superstring of a declared form '
+              'is not a declared form\n${_out(r)}');
+      expect(_out(r), contains('assigned-opaque-secret'));
+    });
+
+    test('a PREFIXED declared bounded form is REJECTED', () {
+      final Directory root = _newScratchTree();
+      _write(root, 'fixtures/case.yaml',
+          'provider_api_key: "LEADING_SENTINEL_PROVKEY_${_body(10, '0')}"\n');
+
+      final ProcessResult r = _scan(root);
+
+      expect(r.exitCode, isNot(0),
+          reason: 'prepending to a sentinel must not exempt it either\n'
+              '${_out(r)}');
+      expect(_out(r), contains('assigned-opaque-secret'));
     });
 
     test('a SENTINEL_-shaped string that is NOT a declared form is REJECTED',
@@ -225,6 +265,45 @@ void main() {
 
       expect(r.exitCode, isNot(0), reason: _out(r));
       expect(_out(r), contains('Refusing to run with an empty exemption set'));
+    });
+  });
+
+  group('the suite covers the whole table', () {
+    test('every pattern in the scanner has a planted case', () {
+      // The scanner is the authority on what patterns exist; this test asks it
+      // rather than restating the list. Adding a pattern without a planted case
+      // now fails here instead of quietly shipping an untested expression —
+      // which is how `github-fine-grained-pat`, `azure-storage-key`,
+      // `json-web-token` and `basic-auth-url` went unexercised in the first
+      // version of this suite.
+      final ProcessResult r = Process.runSync(
+        'dart',
+        <String>['run', _secretScanAbs, '--pattern-manifest'],
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
+      );
+      expect(r.exitCode, 0, reason: _out(r));
+
+      final List<String> lines = const LineSplitter()
+          .convert(r.stdout as String)
+          .where((String l) => l.trim().isNotEmpty)
+          .toList();
+      // First line is the pattern-set digest; the rest are `id<TAB>description`.
+      final Set<String> declared = lines
+          .skip(1)
+          .where((String l) => l.contains('\t'))
+          .map((String l) => l.split('\t').first)
+          .toSet();
+
+      expect(declared, isNotEmpty, reason: 'the manifest listed no patterns');
+      expect(plantedPatternIds, isNotEmpty,
+          reason: 'the planted-credential group must run before this test');
+      expect(declared.difference(plantedPatternIds), isEmpty,
+          reason: 'these scanner patterns have NO planted case, so nothing '
+              'proves they still fire');
+      expect(plantedPatternIds.difference(declared), isEmpty,
+          reason: 'these planted cases name patterns the scanner no longer '
+              'declares');
     });
   });
 
