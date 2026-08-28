@@ -128,6 +128,58 @@ jobs:
     });
   });
 
+  group('the signing probe does not fire on the morpheme "sign"', () {
+    // An earlier version matched the bare substring `sign` anywhere in a
+    // `uses:` value, so every one of these read as proof of code signing —
+    // unblocking RE-08 on an action that signs nothing.
+    for (final MapEntry<String, String> c in <String, String>{
+      'design-tokens': 'some-org/design-tokens@v1',
+      'assign-reviewer': 'org/assign-reviewer@v2',
+      'sign-in (a login action)': 'org/sign-in-action@v1',
+      'signal-relay': 'org/signal-relay@v3',
+      'designing-system': 'org/designing-system@v1',
+    }.entries) {
+      test('${c.key} is NOT signing evidence', () {
+        final Directory root = _newScratchTree();
+        _writeWorkflow(root, '''
+name: ci
+jobs:
+  gates:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Step
+        uses: ${c.value}
+''');
+
+        final ProcessResult r = _probe(root);
+
+        expect(r.exitCode, 0, reason: _out(r));
+        expect(_blocked(r), isTrue,
+            reason: '"${c.value}" contains the morpheme "sign" but signs '
+                'nothing; whole-token matching must not treat it as '
+                'evidence\n${_out(r)}');
+      });
+    }
+
+    test('a run: step ECHOING the word "signing" is NOT signing evidence', () {
+      final Directory root = _newScratchTree();
+      _writeWorkflow(root, '''
+name: ci
+jobs:
+  gates:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Explain
+        run: echo "signing is not configured; no certificate exists"
+''');
+
+      final ProcessResult r = _probe(root);
+
+      expect(r.exitCode, 0, reason: _out(r));
+      expect(_blocked(r), isTrue, reason: _out(r));
+    });
+  });
+
   group('the signing probe fires on real invocation', () {
     test('a `run:` step INVOKING a signing tool IS signing evidence', () {
       final Directory root = _newScratchTree();
@@ -203,6 +255,24 @@ jobs:
       expect(r.exitCode, 0, reason: _out(r));
       expect(_blocked(r), isFalse, reason: _out(r));
       expect(_out(r), contains('uses:'));
+    });
+
+    test('a known signing action repo IS signing evidence, by exact match', () {
+      final Directory root = _newScratchTree();
+      _writeWorkflow(root, '''
+name: ci
+jobs:
+  gates:
+    runs-on: macos-latest
+    steps:
+      - name: Import certs
+        uses: apple-actions/import-codesign-certs@v3
+''');
+
+      final ProcessResult r = _probe(root);
+
+      expect(r.exitCode, 0, reason: _out(r));
+      expect(_blocked(r), isFalse, reason: _out(r));
     });
 
     test('signing MATERIAL on disk IS signing evidence, with no workflow', () {

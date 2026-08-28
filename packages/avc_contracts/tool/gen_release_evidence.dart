@@ -375,9 +375,12 @@ _TreeFacts _collectTreeFacts() {
 /// neither of which prose can fake:
 ///
 ///   * a signing MATERIAL or CONFIG FILE that exists on disk; or
-///   * a workflow STEP that really invokes signing — a `uses:` naming a signing
-///     action, or a `run:` script in which a signing tool is the COMMAND being
-///     executed (first token of a command), never merely a word inside one.
+///   * a workflow STEP that really invokes signing — a `uses:` whose owner/repo
+///     is a known signing action or whose WHOLE TOKENS name a signing tool
+///     (never a substring: `design-tokens` and `sign-in` are not evidence of
+///     code signing), or a `run:` script in which a signing tool is the COMMAND
+///     being executed (first token of a command), never merely a word inside
+///     one.
 ///
 /// The workflow is parsed as YAML rather than grepped, so comments are gone
 /// before the search begins; `echo "codesign …"` fails because the command is
@@ -422,12 +425,71 @@ const List<String> _signingTools = <String>[
   'productsign',
 ];
 
-/// Signing actions, matched inside a step's `uses:`.
-const List<String> _signingActions = <String>[
-  'sign',
-  'notariz',
+/// Marketplace actions accepted as signing evidence by EXACT `owner/repo`,
+/// case-insensitively and ignoring any `@ref`. An explicit list is the highest-
+/// confidence signal: these are actions whose whole purpose is signing.
+const Set<String> _signingActionRepos = <String>{
+  'apple-actions/import-codesign-certs',
+  'azure/trusted-signing-action',
+  'sigstore/cosign-installer',
+  'lando/code-sign-action',
+  'dlemstra/code-sign-action',
+  'skymatic/code-sign-action',
+};
+
+/// Signing WORDS, matched as whole tokens of a `uses:` value — never as
+/// substrings.
+///
+/// THE BARE MORPHEME `sign` IS DELIBERATELY ABSENT, and so is any substring
+/// rule. Matching `sign` anywhere inside the value made `design-tokens`,
+/// `assign-reviewer`, `signal-relay` and the very common `sign-in` action all
+/// read as proof of code signing — unblocking RE-08, the one element that must
+/// never false-flip, on an action that signs nothing. Whole-token equality
+/// cannot do that: the token `design` is simply not the token `codesign`.
+///
+/// `signing` is safe to include as a WHOLE token for the same reason —
+/// `designing` is a different token, not a superstring hit.
+const Set<String> _signingTokens = <String>{
   'codesign',
-];
+  'codesigning',
+  'signtool',
+  'notarytool',
+  'notarize',
+  'notarization',
+  'cosign',
+  'signing',
+  'trustedsigning',
+};
+
+/// Whether a `uses:` value names an action that actually signs.
+///
+/// Two ways to qualify, neither of them a substring test:
+///   * the `owner/repo` (minus any `@ref`) is an EXACT member of
+///     [_signingActionRepos]; or
+///   * some whole TOKEN of the value, or some pair of ADJACENT tokens joined,
+///     is an exact member of [_signingTokens]. The adjacent-pair rule is what
+///     lets the conventional `code-sign-action` qualify via `code` + `sign` =
+///     `codesign`, while `design-tokens` yields only `design`, `tokens` and
+///     `designtokens` — none of which is a signing token.
+bool _isSigningAction(String uses) {
+  final String lower = uses.toLowerCase();
+  final String repo = lower.split('@').first.trim();
+  if (_signingActionRepos.contains(repo)) return true;
+
+  final List<String> tokens = repo
+      .split(RegExp(r'[^a-z0-9]+'))
+      .where((String s) => s.isNotEmpty)
+      .toList(growable: false);
+
+  for (var i = 0; i < tokens.length; i++) {
+    if (_signingTokens.contains(tokens[i])) return true;
+    if (i + 1 < tokens.length &&
+        _signingTokens.contains('${tokens[i]}${tokens[i + 1]}')) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /// Returns a marker per workflow step that genuinely performs signing.
 ///
@@ -459,14 +521,8 @@ List<String> _signingStepsIn(String workflowPath) {
       if (step is! YamlMap) continue;
 
       final dynamic uses = step['uses'];
-      if (uses is String) {
-        final String lower = uses.toLowerCase();
-        for (final String action in _signingActions) {
-          if (lower.contains(action)) {
-            hits.add('$workflowPath uses:$uses');
-            break;
-          }
-        }
+      if (uses is String && _isSigningAction(uses)) {
+        hits.add('$workflowPath uses:$uses');
       }
 
       final dynamic run = step['run'];
@@ -1184,6 +1240,10 @@ void _emit(
       'search begins — and only a step\'s `uses:` naming a signing action, or '
       'a `run:` script in which a signing tool is the COMMAND BEING EXECUTED, '
       'counts. `echo "codesign …"` does not, because the command is `echo`. '
+      'A `uses:` qualifies by EXACT owner/repo against a list of known signing '
+      'actions, or by WHOLE-TOKEN match on a signing tool name — never by '
+      'substring, so `design-tokens`, `assign-reviewer` and the common '
+      '`sign-in` action are not mistaken for code signing. '
       'For the web half: a web/ entrypoint or a host deployment descriptor to '
       'serve a CSP from. BOTH SETS ARE EMPTY.');
   _block(b, '      ', 'why_it_is_conservative',
