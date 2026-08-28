@@ -32,7 +32,7 @@ release_ring: internal_live
 record_kind: pre_release_state
 generated_at: "2026-08-28T00:00:00Z"
 generator: packages/avc_contracts/tool/gen_release_evidence.dart
-tree_facts_sha256: "2bcc6fa74318d120e37e1599662d7178b3bd2949f1ec1007ca6f3414f6b29053"
+tree_facts_sha256: "6b57980cc3a047577c1a729d6f984b1627e5f668dc6b6f4afe2dbb4f685d0853"
 
 # ---------------------------------------------------------------------------
 # THE VERDICT. Read this before any element.
@@ -65,11 +65,11 @@ freshness_check:
     counts and the pin file's own SHA-256, the dependency lock's SHA-256
     with its unpinned-source verdict, the secret SCANNER'S OWN SOURCE digest
     — which pins its patterns, allowlist and exemption logic in one value —
-    the rollback modes read from the pinned registry, and the
-    client-integrity probe surface. Change any of those without regenerating
-    and CI fails. The scan RESULT is not re-proved here: gate-secret-scan
-    re-runs the scan itself, beside this gate in the same aggregate rather
-    than inside it.
+    the GATE MEMBERSHIP of the aggregate the release act runs, the rollback
+    modes read from the pinned registry, and the client-integrity probe
+    surface. Change any of those without regenerating and CI fails. The scan
+    RESULT is not re-proved here: gate-secret-scan re-runs the scan itself,
+    beside this gate in the same aggregate rather than inside it.
   deliberately_excludes: >-
     The source revision, the generated_at stamp, and every run's exit code,
     summary and output digest. Those are properties of a RUN, not of the
@@ -85,9 +85,9 @@ elements:
   - id: RE-01
     element: source_revision
     status: satisfied_by_run
-    commit: "818eb954e1896f8aefe45c22b18267e48ede8885"
+    commit: "fba547d3795f478d16be3eac3fa160ef61fda7c9"
     branch: "feat/release-evidence"
-    committed_at: "2026-08-28T07:28:13-04:00"
+    committed_at: "2026-08-28T13:09:41-04:00"
     worktree_clean_at_generation: true
     worktree_clean_excludes: [release_evidence.yaml]
     commands:
@@ -332,12 +332,20 @@ elements:
       digest-pinned copy rather than hardcoded — that contract instructs the
       content scan in as many words to permit those exact strings and flag
       everything else, and it deliberately grants no form to us_ssn or
-      jwt_token, which therefore always fail closed. Exemption is
-      exact-string, never prefix. (2) Two basenames for data-as-use — the
-      scanner's own pattern table and boundary_check_test.dart, whose rejected
+      jwt_token, which therefore always fail closed. Exemption is plain
+      equality on the credential payload — never a substring or token test,
+      both of which were tried and both of which a padded or wrapped sentinel
+      could widen into. (2) TWO EXACT REPO-RELATIVE PATHS for data-as-use:
+      packages/avc_contracts/tool/secret_scan.dart, whose pattern table is the
+      literals themselves, and
+      packages/avc_contracts/test/boundary_check_test.dart, whose rejected
       fixtures embed a synthetic provider credential precisely so the gate can
-      be shown to catch it. Both mirror determinism_guard.dart's existing
-      allowlist, file for file and reason for reason.
+      be shown to catch it. PATHS, not basenames: determinism_guard.dart
+      matches its own allowlist by basename because its entries are unique
+      across the three packages it scans, but this scan walks the whole tree,
+      where a basename rule would skip a secret in any file someone chose to
+      name boundary_check_test.dart. Naming a file must not be a way to get it
+      skipped.
     ring_note: >-
       RING-02 requires a green scan across the extracted client repository AND
       the broker deployment. THIS ELEMENT IS THE CLIENT HALF ONLY. The broker
@@ -360,7 +368,16 @@ elements:
       is ever anything other than `ci` minus that one gate, so a newly added
       gate cannot silently escape the release act. Humans and CI still run the
       full `ci`, freshness gate included.
-    gates_in_aggregate: 9
+    aggregate_steps: 22
+    gates_in_aggregate: 16
+    gate_names: ["gate-verify-pin", "gate-schema-conformance", "gate-profile-loader", "gate-afuv-conformance", "gate-replay-determinism", "gate-intake-conformance", "gate-golden", "gate-accessibility", "gate-authority-derivation", "gate-boundary-check", "gate-production-boundary", "gate-fail-closed-seam", "gate-evidence-completeness", "gate-demo-release-surface", "gate-live-adapter-conformance", "gate-secret-scan"]
+    gate_count_note: >-
+      Both counts are READ from the `melos:` block in the workspace-root
+      pubspec at generation time — the block melos 8 actually executes — and
+      never hardcoded. This field previously reported a flat 9, inherited from
+      the suite's original nine-gate shape, while the aggregate had grown past
+      it; the evidence understated the suite it is evidence of. A number that
+      has to be remembered is a number that goes stale.
     suites_reporting_all_tests_passed: 11
     total_tests_passed: 564
     per_suite_counts: [7, 8, 30, 27, 66, 178, 69, 138, 13, 4, 24]
@@ -368,12 +385,13 @@ elements:
       - label: "melos run ci-release-evidence"
         command: "dart run melos run ci-release-evidence"
         exit_code: 0
-        output_sha256: "92b8fbd685baa869cac9f32f083ca34ce8961638240a28bbb96aeeadcc09564c"
+        output_sha256: "79abed3754b4828e9f6a4c64714256fdd3bd116d95135baf7a6dc9ea02fd5ed8"
         summary: >-
           SUCCESS
     note: >-
-      The full offline nine-gate aggregate, end to end, on a Linux bench — so
-      the authoritative pixel goldens (gate iv) EXECUTED rather than
+      The full offline gate aggregate (see gate_names above for the exact
+      membership at this revision), end to end, on a Linux bench — so the
+      authoritative pixel goldens (gate iv) EXECUTED rather than
       self-skipping, and the eleven accessibility capabilities (gate v) ran
       in-process. Zero network calls. per_suite_counts are the `+N: All tests
       passed!` totals each package reported, in execution order.
