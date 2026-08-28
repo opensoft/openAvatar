@@ -13,8 +13,16 @@
 // were tried and both were bypassable, so both have regression tests here: a
 // SUBSTRING test waves through anything containing a sentinel, and a TOKEN
 // search waves through a payload padded with characters no declared form
-// contains — `api_key: "SENTINEL_BEARER_000000000000=========="` is a
-// thirty-eight character credential that the token version exempted.
+// contains. The padded case is built at runtime by the test named for it —
+// a secret-named key assigned the bearer sentinel followed by ten equals
+// signs, thirty-eight characters of payload, which the token version exempted.
+//
+// It is NOT written out here as a literal, and that is not squeamishness: the
+// first draft of this comment quoted it verbatim, and `gate-secret-scan`
+// promptly failed on this file. The scanner was right — a key-shaped string in
+// a comment is still a key-shaped string in the tree — and the fix is to
+// describe the shape rather than to allowlist the file. That is the same rule
+// the runtime-composed planted credentials below follow.
 //
 // One case per pattern, and a completeness test that asks the SCANNER which
 // patterns exist rather than restating the list — so an expression can never
