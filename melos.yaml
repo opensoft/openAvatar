@@ -235,6 +235,48 @@ scripts:
       Offline, zero network; exits non-zero naming each non-conformance.
     run: dart run packages/avc_adapters_live/tool/live_adapter_conformance.dart
 
+  gate-secret-scan:
+    description: >
+      Additive secret-scan gate (change qualify-avatar-live-voice §6.4.4) —
+      PLATFORM-AGNOSTIC (file I/O only), so it is a safe member of BOTH `ci` and
+      `ci-agnostic`, appended AFTER the existing gates so no pre-existing guard,
+      gate or test changes semantics or order. This is the `secret-scan` element
+      of `repo-boundary-governance` "Avatar-client release evidence" and the
+      CLIENT half of ring element RING-02. It scans the WHOLE working tree — not
+      only the shipped `lib/` surface that gate (vii) covers — for KEY SHAPES:
+      issuer-documented credential prefixes with their documented body lengths,
+      PEM private keys, serialized JWTs, credentials embedded in a URL authority,
+      committed keystore/certificate files, and secret-named keys assigned long
+      opaque literals. It matches shape, never vocabulary, so the repository's
+      dense 64-hex digests and its prose about credentials do not drown it. The
+      permitted bounded fixture stand-ins are READ from the vendored
+      digest-pinned `contracts/avatar-client/redaction/sentinels.yaml`, whose own
+      text instructs the content scan to permit those exact strings and flag
+      anything else; a missing or empty contract fails the scan CLOSED rather
+      than passing a tree it never judged. Offline; exits non-zero naming each
+      finding, with the secret body redacted from the log.
+    run: dart run packages/avc_contracts/tool/secret_scan.dart
+
+  gate-release-evidence-freshness:
+    description: >
+      Additive release-evidence freshness gate (change qualify-avatar-live-voice
+      §6.4.4) — PLATFORM-AGNOSTIC, appended AFTER the existing gates so no
+      pre-existing guard, gate or test changes semantics or order. Recomputes the
+      TREE-DERIVED half of the committed `release_evidence.yaml` — the declared
+      toolchain, the pin's bundles / commits / digest counts and the pin file's
+      own digest, the dependency lock's digest with its unpinned-source verdict,
+      the secret scan's pattern-set digest, the rollback modes read from the
+      pinned fallback-modes registry, and the client-integrity probe surface —
+      and FAILS if the committed record no longer describes this tree, or if any
+      dependency resolves from a git or path source ("release automation SHALL
+      fail when ... a dependency is unpinned"). It runs NO gate and NO test
+      suite, so it cannot recurse into the aggregate that invokes it, and the
+      run-shaped fields (source revision, generation stamp, exit codes, output
+      digests) are deliberately OUTSIDE its comparison — the artifact states that
+      split in its own `freshness_check:` block rather than leaving a reader to
+      infer it. Offline.
+    run: dart run packages/avc_contracts/tool/gen_release_evidence.dart --check
+
   build-linux-releases:
     description: >
       OUTSIDE the `ci` / `ci-agnostic` aggregates (a heavy Linux-only packaging
@@ -284,6 +326,8 @@ scripts:
       - gate-evidence-completeness
       - gate-demo-release-surface
       - gate-live-adapter-conformance
+      - gate-secret-scan
+      - gate-release-evidence-freshness
       - test
 
   ci:
@@ -326,5 +370,7 @@ scripts:
       - gate-evidence-completeness
       - gate-demo-release-surface
       - gate-live-adapter-conformance
+      - gate-secret-scan
+      - gate-release-evidence-freshness
       - test
       - test-flutter
