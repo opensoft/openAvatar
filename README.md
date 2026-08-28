@@ -44,9 +44,15 @@ dart run packages/avc_contracts/tool/gen_release_evidence.dart \
     --generated-at=<ISO-8601>
 ```
 
-Every element records the command that produced it, that command's exit code,
-its own verdict line verbatim, and a digest of its captured output — so the
-file reports runs rather than claims. `melos run ci` re-checks it two ways:
+Every element is a **run**, a **read**, or a **probe**, and its shape says
+which. A run records the command, its exit code, its own verdict line verbatim,
+and a digest of its captured output. A read records the file consulted and that
+file's SHA-256. A probe records what was searched for and what was found. So
+the file reports evidence rather than claims — and the claim itself is
+enforced: `gate-release-evidence-freshness` fails if any element carries none
+of the three, or if any recorded run is missing one of its four fields.
+
+`melos run ci` re-checks the artifact two ways:
 `gate-secret-scan` re-runs the scan over the whole working tree, and
 `gate-release-evidence-freshness` fails if the committed record has stopped
 describing this tree or if any dependency resolves from a git or path source.
