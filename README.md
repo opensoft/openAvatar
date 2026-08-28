@@ -28,6 +28,36 @@ happen upstream via OpenSpec; this client follows. The full documentation
 index — release, validation, pin, and accessibility records — lives at
 `docs/README.md`.
 
+## Release evidence
+
+`release_evidence.yaml` stands beside `contract_pin.yaml` because it answers
+the same kind of question: what exactly was released, and against what. It is
+the record `repo-boundary-governance` "Avatar-client release evidence" obliges
+every openAvatar release to carry — source revision, Flutter and platform
+versions, the pinned bundle and its digests, fixture conformance, dependency
+lock, secret scan, test evidence, client integrity, and rollback target.
+
+It is GENERATED, never hand-edited:
+
+```sh
+dart run packages/avc_contracts/tool/gen_release_evidence.dart \
+    --generated-at=<ISO-8601>
+```
+
+Every element records the command that produced it, that command's exit code,
+its own verdict line verbatim, and a digest of its captured output — so the
+file reports runs rather than claims. `melos run ci` re-checks it two ways:
+`gate-secret-scan` re-runs the scan over the whole working tree, and
+`gate-release-evidence-freshness` fails if the committed record has stopped
+describing this tree or if any dependency resolves from a git or path source.
+
+**Read `verdict:` first.** Today it reads `BLOCKED`: eight of the nine
+elements are satisfied by a real run, and the ninth — client integrity —
+is not satisfiable in this repository yet, because no code-signing
+certificate and no web deployment exist. The requirement's own scenario
+(RBG-002-S02) makes that a release blocker rather than a note, and the file
+names the owner of each half rather than rounding the gap up to green.
+
 ## Domain descendants: pin and profile, never fork
 
 `MedxAvatar`, `LedgerxAvatar`, and kin are DISTRIBUTIONS of this repo,

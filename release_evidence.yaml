@@ -1,0 +1,484 @@
+schema_version: 1
+kind: avatar-client-release-evidence
+#
+# =============================================================================
+# release_evidence.yaml — GENERATED. DO NOT HAND-EDIT.
+#
+#   dart run packages/avc_contracts/tool/gen_release_evidence.dart \
+#       --generated-at=<ISO-8601>
+#
+# The record `repo-boundary-governance` "Avatar-client release evidence"
+# (acceptance-map requirement RBG-002) obliges every openAvatar release to
+# carry, standing beside contract_pin.yaml because it answers the same kind of
+# question: what exactly was released, and against what.
+#
+# EVERY ELEMENT BELOW IS A RUN OR A READ, NEVER A CLAIM. Each carries the
+# command that produced it, that command's exit code, its own verdict line
+# verbatim, and a SHA-256 of its captured output.
+#
+# THIS IS A PRE-RELEASE RECORD. It describes the revision named in RE-01 as it
+# stands today; it is NOT a release act. The release act re-runs the generator
+# against the revision being released. Read `verdict:` first — one element is
+# NOT YET SATISFIABLE in this repository, and the requirement's own scenario
+# makes that a hard release blocker rather than a note.
+# =============================================================================
+
+change_id: qualify-avatar-live-voice
+owning_task: "qualify-avatar-live-voice 6.4.4"
+capability: repo-boundary-governance
+requirement: "Avatar-client release evidence"
+acceptance_map_requirement: RBG-002
+release_ring: internal_live
+record_kind: pre_release_state
+generated_at: "2026-08-28T00:00:00Z"
+generator: packages/avc_contracts/tool/gen_release_evidence.dart
+tree_facts_sha256: "656e2bb44409f7446069ed4258412234a7ef8e31a8217e7f9ad7bde74cf22550"
+
+# ---------------------------------------------------------------------------
+# THE VERDICT. Read this before any element.
+# ---------------------------------------------------------------------------
+verdict:
+  release_gate: BLOCKED
+  elements_total: 9
+  elements_satisfied_by_run: 8
+  elements_not_yet_satisfiable: 1
+  blocking_elements: [RE-08]
+  statement: >-
+    Eight of the nine required elements are satisfied by a real run on this
+    revision. The ninth — client integrity — is NOT SATISFIABLE in this
+    repository today, and the requirement does not treat that as a gap to
+    note. Scenario RBG-002-S02 is explicit: when an internal-live client
+    cannot prove desktop signing or web deployment integrity for the code
+    enforcing disclosure and local media gating, release validation MUST
+    FAIL, because the confidentiality trusted computing base is not
+    established. So this record does not describe a release that may
+    proceed. It describes a pre-release state whose remaining blocker is
+    named, owned and mechanically re-testable — see RE-08.
+
+freshness_check:
+  command: "dart run packages/avc_contracts/tool/gen_release_evidence.dart --check"
+  ci_gate: gate-release-evidence-freshness
+  covers: >-
+    The fields that are PURE FUNCTIONS OF THE COMMITTED TREE, digested
+    together into tree_facts_sha256: the declared toolchain (both
+    toolchain.lock.json and .fvmrc), the pin's bundles, commits, digest
+    counts and the pin file's own SHA-256, the dependency lock's SHA-256
+    with its unpinned-source verdict, the secret scan's pattern-set digest,
+    the rollback modes read from the pinned registry, and the
+    client-integrity probe surface. Change any of those without regenerating
+    and CI fails.
+  deliberately_excludes: >-
+    The source revision, the generated_at stamp, and every run's exit code,
+    summary and output digest. Those are properties of a RUN, not of the
+    tree: comparing the revision would fail on every commit, and comparing
+    run output would force a regeneration for reasons that are not about the
+    evidence. The check runs no gate and no test suite, so it cannot recurse
+    into the aggregate that invokes it.
+
+# ---------------------------------------------------------------------------
+# THE NINE ELEMENTS, in the order the requirement names them.
+# ---------------------------------------------------------------------------
+elements:
+  - id: RE-01
+    element: source_revision
+    status: satisfied_by_run
+    commit: "931a515069f320a4cdb4ab63cf8ac4c98063ae7f"
+    branch: "feat/release-evidence"
+    committed_at: "2026-08-28T03:43:14-04:00"
+    worktree_clean_at_generation: true
+    worktree_clean_excludes: [release_evidence.yaml]
+    commands:
+      - "git rev-parse HEAD"
+      - "git rev-parse --abbrev-ref HEAD"
+      - "git show -s --format=%cI HEAD"
+      - "git status --porcelain"
+    note: >-
+      This is the revision the evidence was GENERATED AGAINST — necessarily
+      the commit BEFORE the one that carries this file, since no generated
+      file can contain the hash of the commit that contains it. Read it as
+      "the tree this record describes", which is exactly the tree the
+      freshness check re-derives. The release act re-generates against the
+      revision being released, so this field moves with it and is deliberately
+      outside the freshness comparison.
+
+  - id: RE-02
+    element: flutter_and_platform_versions
+    status: satisfied_by_run
+    declared:
+      source: toolchain.lock.json + .fvmrc
+      flutter: "3.44.4"
+      dart: "3.12.2"
+      flutter_revision: "ad70ec4617166f1c38e5d2bfd388af71fda14f06"
+      fvmrc_flutter: "3.44.4"
+    observed:
+      command: "flutter --version --machine"
+      frameworkVersion: "3.44.4"
+      dartSdkVersion: "3.12.2"
+      frameworkRevision: "ad70ec4617166f1c38e5d2bfd388af71fda14f06"
+      channel: "stable"
+    platform:
+      generation_host_os: "linux"
+      release_target_platforms: [linux, windows, web]
+      platform_split: >-
+        The CI matrix runs three legs: linux (ubuntu-24.04, authoritative pixel
+        goldens + both release bundles + the real-GTK walkthrough), windows (the
+        same `ci` aggregate; goldens self-skip, the accessibility gate is
+        qualified there), and web (`ci-agnostic` plus a headless-Chrome smoke,
+        with no web AA conformance claim). Generation ran on the linux leg's
+        equivalent bench.
+    verification:
+      - label: "verify_toolchain"
+        command: "dart run packages/avc_contracts/tool/verify_toolchain.dart"
+        exit_code: 0
+        output_sha256: "1547057498ccb5724a9e35ed0b06093c1ea2459e577997cb171ce72242ad2584"
+        summary: >-
+          verify_toolchain: OK — Flutter 3.44.4
+          (ad70ec4617166f1c38e5d2bfd388af71fda14f06) + Dart 3.12.2
+    note: >-
+      verify_toolchain compares four independent surfaces — .fvmrc,
+      toolchain.lock.json, the installed framework's --version --machine
+      output, and the Dart SDK actually executing the gates — so a
+      version-only match is not sufficient to pass.
+
+  - id: RE-03
+    element: pinned_bundle_and_digests
+    status: satisfied_by_run
+    source_repo: opensoft/openxFactory
+    pin_file: contract_pin.yaml
+    pin_file_sha256: "4b15dbbc1012a7e7da5b569ed33221bb8d85cb9ea30125b37b3c73d516836f65"
+    verified_against_version: "contract-v1.46"
+    bundles:
+      - bundle: "contract-v1.7"
+        role: "kernel-semantic-set"
+        commit: "046466a05590eff13819194f6ce4489798edd815"
+        pinned_files: 28
+      - bundle: "contract-v1.8"
+        role: "ui-profile-semantic-set"
+        commit: "046466a05590eff13819194f6ce4489798edd815"
+        pinned_files: 40
+    vendored_evidence_inputs: 3
+    bundle_member_files: 68
+    total_content_addressed_files: 71
+    verification:
+      - label: "verify_pin"
+        command: "dart run packages/avc_contracts/tool/verify_pin.dart"
+        exit_code: 0
+        output_sha256: "b794e104e0baca792a008a03a2d3ca3d80aab6db172f5852b681efd48087a5b4"
+        summary: >-
+          verify_pin: OK — gate (ii) content-addressed pin verified offline (71
+          vendored files recomputed; exact commit + per-file SHA-256; v1.8 set
+          enumerated).
+    note: >-
+      Content-addressed, not tag-only: every pinned member carries the exact
+      40-hex openxFactory commit AND a per-file SHA-256 that verify_pin
+      recomputes offline before any test runs. A tag-only or commit-less pin
+      is rejected by rule 1 and any per-file drift by rule 2.
+
+  - id: RE-04
+    element: fixture_conformance
+    status: satisfied_by_run
+    scope: >-
+      Canonical fixture conformance replayed against the VENDORED pinned
+      schemas and seeds — the schema lane through the real draft-2020-12
+      validator, the AFUV semantic lane, the profile-bundle loader, the intake
+      view-state fold, the AVC-09/AVC-10 live-adapter documents, and the
+      evidence-completeness union. Offline; nothing reads openxFactory.
+    runs:
+      - label: "schema_conformance (gate i lane 1)"
+        command: "dart run packages/avc_contracts/tool/schema_conformance.dart"
+        exit_code: 0
+        output_sha256: "6d59f718c594e2ca541c75816ab1924b2a65d9721d839a424e7e7fd4d4f3c362"
+        summary: >-
+          gate (i) Lane 1: OK — all 36 schema-conformance cases across 8 classes
+          agree with the draft-2020-12 validator.
+      - label: "afuv_conformance (gate i lane 2)"
+        command: "dart run packages/avc_contracts/tool/afuv_conformance.dart"
+        exit_code: 0
+        output_sha256: "97b56199946bef76bd7982bac858e6d91efb49e89e5d69a5118f68fd958a6591"
+        summary: >-
+          gate (i) Lane 2: OK — all 12 AFUV negatives fire their declared code
+          exactly (bounded port faithful to validate-avatar-first-ui.py by
+          replay).
+      - label: "profile_loader_gate"
+        command: "dart run packages/avc_contracts/tool/profile_loader_gate.dart"
+        exit_code: 0
+        output_sha256: "284ef041a8a9ecd9b9b04a1f0c980b65fb3011a225a5e530b40efcb96d5596f6"
+        summary: >-
+          gate-profile-loader: OK — all 17 cases agree with their declared loader
+          outcome (T008 fixture replay; SC-003/SC-004).
+      - label: "intake_view_state_conformance"
+        command: "dart run packages/avc_session/tool/intake_view_state_conformance.dart"
+        exit_code: 0
+        output_sha256: "6f38bbbd358242b327c5a03bf473fdb4a2821f3c6b45dfee348c5dcb8cf9133d"
+        summary: >-
+          intake view-state conformance: OK — all 5 intake seeds fold to their
+          declared expected.view_state.
+      - label: "live_adapter_conformance (AVC-09/AVC-10)"
+        command: "dart run packages/avc_adapters_live/tool/live_adapter_conformance.dart"
+        exit_code: 0
+        output_sha256: "f60aeaad231927d17f3afadf979bcf978628c3027167969a8af9754b21950207"
+        summary: >-
+          live_adapter_conformance: OK — 4 document(s) validate against the
+          vendored draft-2020-12 schemas (AVC-09 descriptor at status "candidate"
+          with 0 latency evidence ref(s); AVC-10 samples across the gated
+          platforms).
+      - label: "evidence_completeness_gate (gate ix)"
+        command: "dart run packages/avc_contracts/tool/evidence_completeness_gate.dart"
+        exit_code: 0
+        output_sha256: "dddc1cd12d8864d0b8177c8087ec0831e388db1d1c88c7a513eb54894c00b8b0"
+        summary: >-
+          evidence_completeness_gate (gate ix): GREEN-WITH-TRACKED-GAPS — both
+          distinct checks green; the state-reachability denominator is fully
+          kernel-evidenced (the P1 table + P12/P13 fixtures landed — no
+          reachability gap) and the 42+22 scenario-resolution denominator is each
+          either evidenced or an explicit, tracked inherited-42 fixture-seed gap
+          (P7/P8/P11). Neither check subsumed the other; no gap silently
+          satisfied.
+    tracked_gaps: >-
+      Gate ix reports GREEN-WITH-TRACKED-GAPS and that is recorded as-is,
+      never rounded up to green: the state-reachability denominator is fully
+      kernel-evidenced, and the scenario-resolution denominator is each either
+      evidenced or an explicit, tracked inherited-42 fixture-seed gap. The
+      gaps auto-close when their upstream seeds land and the pin is re-synced.
+
+  - id: RE-05
+    element: dependency_lock
+    status: satisfied_by_run
+    lockfile: pubspec.lock
+    lockfile_sha256: "81e1b4cfb039c072ebf45d005fb7d5cb785fe39e5dd37ffac5cce1fbd7cdba03"
+    locked_packages: 93
+    unpinned_sources: []
+    non_hosted_sources: ["flutter (sdk)", "flutter_driver (sdk)", "flutter_test (sdk)", "flutter_web_plugins (sdk)", "fuchsia_remote_debug_protocol (sdk)", "integration_test (sdk)", "sky_engine (sdk)"]
+    enforcement: >-
+      The lock is ENFORCED, not merely recorded: the CI workflow's single pub
+      step runs `flutter pub get --enforce-lockfile`, which fails if the
+      committed pubspec.lock is not an exact valid resolution of the workspace
+      or if any content hash moved. That is the one network step in the job;
+      every gate after it runs against the resulting warm cache. A git- or
+      path-sourced package would appear in unpinned_sources above and the
+      freshness check fails the build on a non-empty list.
+    non_hosted_note: >-
+      Entries listed as non_hosted_sources are `sdk`-sourced (flutter /
+      flutter_test and friends), which are pinned by the SDK version itself
+      and are reproducible; they are recorded rather than hidden, but they are
+      not unpinned dependencies.
+
+  - id: RE-06
+    element: secret_scan
+    status: satisfied_by_run
+    ring_element: RING-02
+    scope: whole working tree (not only the shipped lib surface)
+    pattern_set_sha256: "f625dcd9361dcff2302c70686c1a85274b6b2834112ac5492fccfbaeab61dfa8"
+    patterns:
+      - id: "openai-api-key"
+        matches: >-
+          OpenAI secret key — "sk-" or "sk-proj-" plus a 20+ character body
+      - id: "anthropic-api-key"
+        matches: >-
+          Anthropic API key — "sk-ant-" plus a 20+ character body
+      - id: "stripe-secret-key"
+        matches: >-
+          Stripe live secret key — "sk_live_" plus a 20+ character body
+      - id: "aws-access-key-id"
+        matches: >-
+          AWS access key id — "AKIA" plus exactly 16 uppercase alphanumerics
+      - id: "github-token"
+        matches: >-
+          GitHub token — a ghp_/gho_/ghu_/ghs_/ghr_ prefix plus exactly 36
+          characters
+      - id: "github-fine-grained-pat"
+        matches: >-
+          GitHub fine-grained personal access token — "github_pat_" plus a 60+
+          character body
+      - id: "google-api-key"
+        matches: >-
+          Google API key — "AIza" plus exactly 35 characters
+      - id: "slack-token"
+        matches: >-
+          Slack token — an xoxb-/xoxa-/xoxp-/xoxr-/xoxs- prefix plus a 10+
+          character body
+      - id: "azure-storage-key"
+        matches: >-
+          Azure storage connection string carrying an inline AccountKey
+      - id: "private-key-pem"
+        matches: >-
+          PEM private-key header, of any key algorithm
+      - id: "json-web-token"
+        matches: >-
+          Serialized JWT — three base64url segments beginning with a JSON header
+      - id: "basic-auth-url"
+        matches: >-
+          Credential embedded in a URL authority (scheme://user:secret@host)
+      - id: "assigned-opaque-secret"
+        matches: >-
+          A secret-named key assigned a quoted 24+ character opaque literal
+          (api_key, secret, password, token, client_secret, private_key)
+    verification:
+      - label: "secret_scan"
+        command: "dart run packages/avc_contracts/tool/secret_scan.dart"
+        exit_code: 0
+        output_sha256: "65e3e84884ee4ffe78532d7f64a971c5bd3bf27941f27396139e2a781f380ea8"
+        summary: >-
+          secret_scan: OK — 0 finding(s) across 438 scanned file(s) (13 key-shape
+          patterns + credential-material extensions; 2 contract-declared bounded
+          sentinel(s) exempted).
+    exemptions: >-
+      Two, both narrow and both recorded. (1) The bounded sentinel forms
+      declared by the neutral contract
+      contracts/avatar-client/redaction/sentinels.yaml, read from the VENDORED
+      digest-pinned copy rather than hardcoded — that contract instructs the
+      content scan in as many words to permit those exact strings and flag
+      everything else, and it deliberately grants no form to us_ssn or
+      jwt_token, which therefore always fail closed. Exemption is
+      exact-string, never prefix. (2) Two basenames for data-as-use — the
+      scanner's own pattern table and boundary_check_test.dart, whose rejected
+      fixtures embed a synthetic provider credential precisely so the gate can
+      be shown to catch it. Both mirror determinism_guard.dart's existing
+      allowlist, file for file and reason for reason.
+    ring_note: >-
+      RING-02 requires a green scan across the extracted client repository AND
+      the broker deployment. THIS ELEMENT IS THE CLIENT HALF ONLY. The broker
+      half belongs to the install-side deployment and is not discharged by
+      anything in this repository.
+
+  - id: RE-07
+    element: test_evidence
+    status: satisfied_by_run
+    aggregate: "melos run ci"
+    gates_in_aggregate: 9
+    suites_reporting_all_tests_passed: 11
+    total_tests_passed: 533
+    per_suite_counts: [7, 8, 30, 27, 66, 147, 69, 138, 13, 4, 24]
+    verification:
+      - label: "melos run ci"
+        command: "dart run melos run ci"
+        exit_code: 0
+        output_sha256: "2deeb7ff10f98fe3f1b011ad17dc454d961a2afd8ffcc21e21c477cbc7190f55"
+        summary: >-
+          SUCCESS
+    note: >-
+      The full offline nine-gate aggregate, end to end, on a Linux bench — so
+      the authoritative pixel goldens (gate iv) EXECUTED rather than
+      self-skipping, and the eleven accessibility capabilities (gate v) ran
+      in-process. Zero network calls. per_suite_counts are the `+N: All tests
+      passed!` totals each package reported, in execution order.
+
+  - id: RE-08
+    element: client_integrity
+    status: not_yet_satisfiable
+    blocks_release: true
+    requirement_scenario: RBG-002-S02
+    what_the_requirement_demands: >-
+      Client integrity evidence APPROPRIATE TO THE SURFACE — desktop code
+      signing OR web deployment integrity/CSP — for the code enforcing
+      disclosure and local media gating. Scenario RBG-002-S02 states the
+      consequence of its absence directly: release validation MUST FAIL,
+      because the confidentiality trusted computing base is not established.
+      It is not satisfied by the other eight elements being green, and it
+      cannot be waived by this record.
+    probe:
+      desktop_signing_markers_found: []
+      web_deployment_markers_found: []
+      method: >-
+        The generator probes the tree for signing material or configuration
+        (platform signing configs, a macOS Runner project, sign/notarize
+        scripts, a release workflow, or a
+        codesign/signtool/notarytool/SIGNING_CERTIFICATE step inside the
+        existing ci.yaml) and for a web deployment target with a servable CSP (a
+        web/ entrypoint or a host deployment descriptor). BOTH SETS ARE EMPTY.
+        The probe list is recorded here so a reader knows exactly what "no
+        integrity evidence" was concluded from, and so this element flips to
+        satisfied automatically the moment real material lands — no prose edit
+        required.
+    trusted_computing_base:
+      scope: >-
+        The code the scenario names — enforcing disclosure and local media
+        gating — is, in this repository: the pure session core
+        (packages/avc_session/lib/reduce.dart and session_state.dart) which
+        holds media-authorized-observed-once and the revocation bound; the
+        always-on authority surface
+        (packages/app/lib/authority_status_strip.dart and
+        adaptive_avatar_shell.dart); the closed defaults
+        (packages/app/lib/policy/closed_defaults.dart and
+        packages/avc_adapters_fixture/lib/media_preflight.dart); and the live
+        transport's refusal path
+        (packages/avc_adapters_live/lib/live_transport_refusal.dart,
+        live_session_transport.dart). Signing must cover the binary containing
+        these, not a wrapper around it.
+    owners:
+      - surface: desktop
+        blocker: "no code-signing certificate exists"
+        owner: "Brett Heap (install-side provisioning act)"
+        needs: >-
+          A code-signing certificate and its custody decision, then a signing step
+          in the release path and a verification step that proves the shipped
+          bundle carries the signature. The certificate is a credential: it is
+          provisioned install-side, exactly like 6.1.2's provider project, and
+          nothing in this repository can create it.
+      - surface: web
+        blocker: "no web deployment exists"
+        owner: "the deployment-home decision (unassigned)"
+        needs: >-
+          A deployment home and a served Content-Security-Policy to assert
+          integrity against. openAvatar has no web/ entrypoint and no deployment
+          descriptor; the web CI leg is a headless-Chrome SMOKE that ships
+          nothing. `repo-boundary-governance` "Deferred aggregation and
+          web-console integration" routes the production deployment home to the
+          live-qualification successor change, so this half is not merely unbuilt
+          — its owner is not yet appointed.
+    honest_posture: >-
+      Either surface discharges the element; neither is discharged today. This
+      is recorded as a NAMED BLOCKER rather than a tracked gap because the
+      requirement's scenario makes it fail the release rather than annotate
+      it. The desktop path is the shorter one — it needs a certificate, not a
+      decision about where the product lives.
+
+  - id: RE-09
+    element: rollback_target
+    status: satisfied_by_run
+    target: disable_voice_to_text_or_human_handoff
+    model_fallback_exists: false
+    qualified_profiles_remaining: []
+    abort_scope: media_plane_only
+    verified_against: "packages/avc_contracts/assets/contract-v1.7/contracts/avatar-client/registries/fallback-modes.registry.yaml"
+    registry_members: ["human_handoff", "none", "retry_later", "text", "upgrade_required"]
+    model_fallback_members_found: []
+    verification: >-
+      Machine-checked against the VENDORED digest-pinned fallback-modes
+      registry rather than asserted: `text` and `human_handoff` are members of
+      the closed set, and the closed set contains no member a reader could
+      take for a model swap. The registry is re-verified by gate (ii) on every
+      run, so this element cannot drift without failing verify_pin first.
+    policy: >-
+      Ruled by task 6.3.4 of qualify-avatar-live-voice: rollback is
+      disable-voice into text or human handoff. `gpt-realtime-2.1` is the
+      FIRST qualified profile, so NO model fallback exists and none may be
+      implied in copy or code — qualified_profiles_remaining is empty because
+      there is no other qualified profile in existence, not because one is
+      switched off. The rollback ACT is the existing two-switch kill switch
+      and nothing else; the mechanism and its holder are recorded in
+      openxFactory docs/sops/avatar-internal-live-kill-switch.md.
+    client_side_seam: >-
+      Client-side this is the fail-closed preflight: a reserved mode or gate
+      preflight-fails to text_or_handoff rather than degrading into voice,
+      which gate (viii) fail_closed_seam asserts on every run.
+
+# ---------------------------------------------------------------------------
+# WHAT THE RELEASE ACT MUST ADD TO THIS RECORD.
+# ---------------------------------------------------------------------------
+release_act_requirements:
+  regenerate: >-
+    Re-run the generator against the exact revision being released. RE-01
+    then names that revision instead of this one, and every run in the file
+    is re-executed against it.
+  close_re_08: >-
+    Land client-integrity evidence for at least one surface. Until then
+    scenario RBG-002-S02 fails release validation, and no amount of green in
+    the other eight elements substitutes for it.
+  broker_half: >-
+    RING-02's broker-deployment secret scan is install-side and is not
+    discharged here.
+  out_of_scope_at_this_gate: >-
+    SBOM, dependency-license review and the formal accessibility audit are
+    required at the PILOT gate rather than per release, per the
+    requirement's own carve-out. They are correctly absent from this record.
