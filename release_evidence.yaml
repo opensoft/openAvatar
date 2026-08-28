@@ -96,18 +96,18 @@ elements:
   - id: RE-01
     element: source_revision
     status: satisfied_by_run
-    commit: "b0e8834ae9388d3e29d937da914d56dc2cf05fc1"
+    commit: "1bd36b11cb0ae701fea753c3f0d4169c1acb0e1f"
     branch: "feat/release-evidence"
-    committed_at: "2026-08-28T14:18:57-04:00"
+    committed_at: "2026-08-28T14:35:42-04:00"
     worktree_clean_at_generation: true
     worktree_clean_excludes: [release_evidence.yaml]
     verification:
       - label: "git rev-parse HEAD"
         command: "git rev-parse HEAD"
         exit_code: 0
-        output_sha256: "7b06799eb6efcfa31514df505bdbeaeae558eac422f451c686e729e5ae5530ec"
+        output_sha256: "e923b4958296ad8720c7b7d217b5257868def1fa05ab71859149b7f66e6c0b37"
         summary: >-
-          b0e8834ae9388d3e29d937da914d56dc2cf05fc1
+          1bd36b11cb0ae701fea753c3f0d4169c1acb0e1f
       - label: "git rev-parse --abbrev-ref HEAD"
         command: "git rev-parse --abbrev-ref HEAD"
         exit_code: 0
@@ -117,11 +117,11 @@ elements:
       - label: "git show -s --format=%cI HEAD"
         command: "git show -s --format=%cI HEAD"
         exit_code: 0
-        output_sha256: "3fac033875bae2b81141bb86783dc57044571bb60bf1be674d57728e59de0a0a"
+        output_sha256: "b4657d513ea543bc71c42ff893d13a0b7e91149610eacfb90c754e5b2d0b2fd7"
         summary: >-
-          2026-08-28T14:18:57-04:00
-      - label: "git status --porcelain"
-        command: "git status --porcelain"
+          2026-08-28T14:35:42-04:00
+      - label: "git status --porcelain -- :!release_evidence.yaml"
+        command: "git status --porcelain -- :!release_evidence.yaml"
         exit_code: 0
         output_sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         summary: >-
@@ -424,7 +424,7 @@ elements:
       - label: "melos run ci-release-evidence"
         command: "dart run melos run ci-release-evidence"
         exit_code: 0
-        output_sha256: "a699b382cad17ee397b09d4e2207c3e892eabe1c8621c0e1b2ff75d17352d3bf"
+        output_sha256: "a1d3020142d4db0b313f5f81a1163af9ffb2c07d5821c0bfa4f16d94b60aef83"
         summary: >-
           SUCCESS
     note: >-
