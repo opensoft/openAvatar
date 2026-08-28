@@ -403,3 +403,50 @@ melos:
         - gate-release-evidence-freshness
         - test
         - test-flutter
+
+    ci-release-evidence:
+      description: >
+        The `ci` aggregate MINUS `gate-release-evidence-freshness`, and existing
+        for exactly one caller: `gen_release_evidence.dart` in WRITE mode, which
+        runs the suite in order to RECORD its verdict as element RE-07.
+        WHY IT MUST EXIST. The freshness gate runs the generator in `--check`
+        against the COMMITTED `release_evidence.yaml`. If the generator invoked
+        plain `ci` while writing, that gate would evaluate the artifact the
+        generator has not written yet — so the very first write after any change
+        to the tree-derived half would record a RED RE-07 for a suite that is
+        actually green, and a second pass would be needed to record the truth.
+        That was a BOOTSTRAP DEADLOCK, not a design property, and it was
+        wrongly documented as one before this script existed.
+        WHAT IS NOT LOST. Nothing: `gate-release-evidence-freshness` stays in the
+        top-level `ci` and `ci-agnostic`, which is where humans and CI run it,
+        and it is precisely the check that would be circular here — the artifact
+        cannot meaningfully assert its own freshness in the same breath as being
+        written. Every other gate and every test still runs, so RE-07 reports
+        the real verdict of the real suite in ONE pass.
+        The step list is DERIVED from `ci`, and
+        `melos_aggregates_test.dart` fails if it is ever anything other than
+        `ci` minus that one gate — so a gate added to `ci` cannot silently go
+        unrun by the release act.
+      steps:
+        - analyze
+        - guard-import-split
+        - guard-determinism
+        - guard-gen-contracts
+        - gate-verify-pin
+        - gate-schema-conformance
+        - gate-profile-loader
+        - gate-afuv-conformance
+        - gate-replay-determinism
+        - gate-intake-conformance
+        - gate-golden
+        - gate-accessibility
+        - gate-authority-derivation
+        - gate-boundary-check
+        - gate-production-boundary
+        - gate-fail-closed-seam
+        - gate-evidence-completeness
+        - gate-demo-release-surface
+        - gate-live-adapter-conformance
+        - gate-secret-scan
+        - test
+        - test-flutter

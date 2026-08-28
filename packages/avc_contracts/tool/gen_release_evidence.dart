@@ -25,8 +25,10 @@
 //
 //   --check   Recomputes only the TREE-DERIVED half and compares it against the
 //             committed file, exiting non-zero on drift. Runs no gate and no
-//             test suite, so it is cheap enough to sit inside `melos run ci`
-//             and cannot recurse into the aggregate that invokes it.
+//             test suite, so it is cheap enough to sit inside `melos run ci`.
+//             Write mode invokes `ci-release-evidence` — `ci` without this
+//             gate — so generating the artifact never runs a freshness check
+//             against the artifact being written.
 //
 // WHY `--generated-at` IS REQUIRED RATHER THAN READ FROM THE CLOCK. This tool
 // lives in a PURE package, and `determinism_guard.dart` (T006) forbids the
@@ -694,8 +696,16 @@ void _write(_TreeFacts facts, String stamp) {
 
   // --- RE-07 test evidence -------------------------------------------------
   stdout.writeln('gen_release_evidence: running the full offline gate suite …');
-  final _Run ci = _run('melos run ci', 'dart',
-      <String>['run', 'melos', 'run', 'ci'],
+  // `ci-release-evidence`, not `ci`: the freshness gate checks the COMMITTED
+  // artifact, which this run has not written yet. Invoking plain `ci` here made
+  // the first write after any tree change record a RED RE-07 for a suite that
+  // was actually green — a bootstrap deadlock, and one that a second pass only
+  // papered over. The derived aggregate drops that single gate and nothing
+  // else; `melos_aggregates_test.dart` enforces exactly that relationship, and
+  // the freshness gate still runs in the top-level `ci` where humans and CI
+  // meet it.
+  final _Run ci = _run('melos run ci-release-evidence', 'dart',
+      <String>['run', 'melos', 'run', 'ci-release-evidence'],
       summaryHint: 'SUCCESS');
   final RegExp passed = RegExp(r'\+(\d+)(?: ~\d+)?: All tests passed!');
   final List<int> counts = passed
@@ -1056,7 +1066,19 @@ void _emit(
   b.writeln('  - id: RE-07');
   b.writeln('    element: test_evidence');
   b.writeln('    status: ${ci.ok ? 'satisfied_by_run' : 'FAILED'}');
-  b.writeln('    aggregate: "melos run ci"');
+  b.writeln('    aggregate: "melos run ci-release-evidence"');
+  _block(b, '    ', 'aggregate_note',
+      'The `ci` aggregate MINUS `gate-release-evidence-freshness`, and minus '
+      'nothing else. That gate re-checks the COMMITTED artifact, which this '
+      'run is in the act of writing, so including it would have the evidence '
+      'assert its own freshness in the same breath as being generated — the '
+      'first write after any change to the tree-derived half recorded a RED '
+      'RE-07 for a suite that was in fact green. Every other gate and every '
+      'test in `ci` runs here, so this element reports the real verdict of the '
+      'real suite in a SINGLE pass. The step list is derived from `ci` and a '
+      'test fails if it is ever anything other than `ci` minus that one gate, '
+      'so a newly added gate cannot silently escape the release act. Humans '
+      'and CI still run the full `ci`, freshness gate included.');
   b.writeln('    gates_in_aggregate: 9');
   b.writeln('    suites_reporting_all_tests_passed: ${counts.length}');
   b.writeln('    total_tests_passed: $totalTests');
