@@ -344,6 +344,76 @@ void main() {
     });
   });
 
+  group('the allowlist is a path, not a name', () {
+    test('a same-basename file at ANOTHER path is still scanned', () {
+      // The real exemption is `packages/avc_contracts/test/boundary_check_test.dart`.
+      // A file with the same NAME somewhere else must not inherit it, or naming
+      // a file becomes a way to hide a secret in it.
+      final Directory root = _newScratchTree();
+      _write(root, 'tools/vendor/boundary_check_test.dart',
+          "const v = 'sk-${_body(32)}';\n");
+
+      final ProcessResult r = _scan(root);
+
+      expect(r.exitCode, isNot(0),
+          reason: 'a basename allowlist would have skipped this file\n'
+              '${_out(r)}');
+      expect(_out(r), contains('tools/vendor/boundary_check_test.dart'));
+      expect(_out(r), contains('openai-api-key'));
+    });
+
+    test('a same-basename copy of the SCANNER is still scanned', () {
+      final Directory root = _newScratchTree();
+      // NOTE: inside this double-quoted Dart string the adjacent-literal trick
+      // used in the cases map does NOT apply — it would land a literal space in
+      // the planted file. The interpolation immediately after `ghp_` is what
+      // keeps this source from matching its own pattern.
+      _write(root, 'vendor/secret_scan.dart',
+          "const v = 'ghp_${_body(36)}';\n");
+
+      final ProcessResult r = _scan(root);
+
+      expect(r.exitCode, isNot(0), reason: _out(r));
+      expect(_out(r), contains('vendor/secret_scan.dart'));
+    });
+  });
+
+  group('every match on a line is judged', () {
+    test('a real key AFTER an exempt sentinel on the same line is a FINDING',
+        () {
+      // With `firstMatch`, the exempt sentinel matched first and hid every
+      // later match of the same pattern — so appending a real credential to a
+      // legitimate fixture line was enough to be skipped entirely.
+      final Directory root = _newScratchTree();
+      _write(
+        root,
+        'fixtures/case.yaml',
+        'api_key: "SENTINEL_PROVKEY_${_body(10, '0')}", '
+        'password: "${_body(32, 'C')}"\n',
+      );
+
+      final ProcessResult r = _scan(root);
+
+      expect(r.exitCode, isNot(0),
+          reason: 'the second match on the line is a real payload and must be '
+              'reported even though the first was exempt\n${_out(r)}');
+      expect(_out(r), contains('assigned-opaque-secret'));
+    });
+
+    test('two distinct real keys on one line are BOTH reported', () {
+      final Directory root = _newScratchTree();
+      _write(root, 'lib/planted.dart',
+          "const v = 'sk-${_body(32)} sk-${_body(30, 'D')}';\n");
+
+      final ProcessResult r = _scan(root);
+
+      expect(r.exitCode, isNot(0), reason: _out(r));
+      expect(_out(r), contains('secret_scan: FAIL — 2 finding(s)'),
+          reason: 'allMatches reports each match, not just the first\n'
+              '${_out(r)}');
+    });
+  });
+
   group('the suite covers the whole table', () {
     test('every pattern in the scanner has a planted case', () {
       // The scanner is the authority on what patterns exist; this test asks it

@@ -66,12 +66,17 @@
 //     scan exits non-zero rather than running with an empty exemption set that
 //     would silently pass a tree it never properly judged.
 //
-// (2) TWO BASENAMES, for data-as-use. THIS FILE, whose pattern table is the
-//     literals themselves, and `boundary_check_test.dart`, whose REJECTED
-//     fixtures embed a synthetic provider credential as string data precisely so
-//     the gate it tests can be proven to catch it. Both exemptions are copied
-//     from `determinism_guard.dart`, which allowlists the same two classes of
-//     file, by basename, for the identical reason. Everything else in the tree —
+// (2) TWO EXACT PATHS, for data-as-use. THIS FILE, whose pattern table is the
+//     literals themselves, and `packages/avc_contracts/test/boundary_check_test.dart`,
+//     whose REJECTED fixtures embed a synthetic provider credential as string
+//     data precisely so the gate it tests can be proven to catch it. Both
+//     exemptions are copied from `determinism_guard.dart`, which allowlists the
+//     same two classes of file for the identical reason — but matched by EXACT
+//     REPO-RELATIVE PATH rather than by basename. That guard scans three known
+//     packages where the basenames are unique; this one walks the WHOLE TREE,
+//     where a basename rule would skip a secret in any file someone chose to
+//     name `boundary_check_test.dart`. Naming a file must not be a way to get
+//     it skipped. Everything else in the tree —
 //     `production_boundary_gate.dart` included — is scanned in full. (Its
 //     credential table survives on substance rather than exemption: it holds
 //     bare issuer prefixes and regex metacharacters, never a key-shaped body.)
@@ -126,9 +131,17 @@ const Set<String> _credentialExtensions = <String>{
 /// `determinism_guard.dart`'s own allowlist, file for file and reason for
 /// reason: a pattern-table source, and the boundary-gate test whose rejected
 /// fixtures embed the literals as string data the gate must be shown to catch.
-const Set<String> _allowlistedBasenames = <String>{
-  'secret_scan.dart',
-  'boundary_check_test.dart',
+///
+/// EXACT REPO-RELATIVE PATHS, NOT BASENAMES. `determinism_guard.dart` matches
+/// its allowlist by basename and notes that each is unique across the packages
+/// it scans. This scan walks the WHOLE TREE, where that assumption does not
+/// hold: a basename rule would skip a secret hidden in any file that happened
+/// to be called `boundary_check_test.dart`, anywhere at all. Naming a file to
+/// get it skipped must not be possible, so the exemption is the path or
+/// nothing.
+const Set<String> _allowlistedPaths = <String>{
+  'packages/avc_contracts/tool/secret_scan.dart',
+  'packages/avc_contracts/test/boundary_check_test.dart',
 };
 
 /// The permitted bounded forms, read from the vendored digest-pinned contract.
@@ -341,7 +354,7 @@ void main(List<String> args) {
     final String base = path.split('/').last;
     final String ext = _extensionOf(base);
 
-    if (_allowlistedBasenames.contains(base)) {
+    if (_allowlistedPaths.contains(path)) {
       filesAllowlisted++;
       continue;
     }
@@ -378,21 +391,24 @@ void main(List<String> args) {
         // A single very long line is still scanned, but the excerpt is clipped.
       }
       for (var p = 0; p < compiled.length; p++) {
-        final Match? m = compiled[p].firstMatch(line);
-        if (m == null) continue;
+        // EVERY match on the line, never just the first. With `firstMatch`, a
+        // line whose FIRST match was an exempt sentinel hid every later match
+        // of the same pattern — so appending a real credential after a
+        // legitimate fixture sentinel was enough to be skipped entirely. Each
+        // match is now judged on its own payload.
+        for (final Match m in compiled[p].allMatches(line)) {
+          // Header note (1): the PAYLOAD must EQUAL a declared bounded form.
+          // Plain equality on the credential span — not a substring test and
+          // not a token search, because both can be widened into by wrapping
+          // or padding a sentinel.
+          if (permittedSentinels.contains(_payloadOf(m))) {
+            sentinelExemptions++;
+            continue;
+          }
 
-        final String matched = m.group(0)!;
-
-        // Header note (1): the PAYLOAD must EQUAL a declared bounded form.
-        // Plain equality on the credential span — not a substring test and not
-        // a token search, because both can be widened into by wrapping or
-        // padding a sentinel.
-        if (permittedSentinels.contains(_payloadOf(m))) {
-          sentinelExemptions++;
-          continue;
+          findings.add(
+              _Finding(path, i + 1, _patterns[p].id, _redact(m.group(0)!)));
         }
-
-        findings.add(_Finding(path, i + 1, _patterns[p].id, _redact(matched)));
       }
     }
   }
