@@ -41,9 +41,11 @@
 // compares exactly the fields that are PURE FUNCTIONS OF THE COMMITTED TREE:
 // the declared toolchain, the pin's bundles/commits/digest counts and the pin
 // file's own digest, the dependency lock's digest and its unpinned-source
-// verdict, the secret scan's pattern-set digest and finding count, the rollback
-// target derived from the pinned registry, and the client-integrity probe
-// verdict. It does NOT compare the source revision, the `generated_at` stamp,
+// verdict, the secret SCANNER'S OWN SOURCE DIGEST (which pins its patterns,
+// allowlist and exemption logic in one value — the scan RESULT is re-proved
+// separately by `gate-secret-scan`, which runs beside this gate in the same
+// aggregate rather than inside it), the rollback target derived from the pinned
+// registry, and the client-integrity probe verdict. It does NOT compare the source revision, the `generated_at` stamp,
 // or any run's exit code / summary / output digest: those are properties of a
 // RUN, not of the tree, and asserting them in CI would either fail on every
 // commit or force the evidence to be regenerated for reasons that are not about
@@ -68,6 +70,7 @@ const String _pinPath = 'contract_pin.yaml';
 const String _lockPath = 'pubspec.lock';
 const String _toolchainLockPath = 'toolchain.lock.json';
 const String _fvmrcPath = '.fvmrc';
+const String _secretScanTool = 'packages/avc_contracts/tool/secret_scan.dart';
 const String _fallbackModesAsset =
     'packages/avc_contracts/assets/contract-v1.7/contracts/avatar-client/'
     'registries/fallback-modes.registry.yaml';
@@ -96,7 +99,8 @@ class _Run {
 /// own last non-empty line — every gate in this repository ends with a single
 /// verdict line, and quoting it is more faithful than paraphrasing it.
 _Run _run(String label, String exe, List<String> args, {String? summaryHint}) {
-  final ProcessResult r = Process.runSync(exe, args);
+  final ProcessResult r = Process.runSync(exe, args,
+      stdoutEncoding: utf8, stderrEncoding: utf8);
   final String out = '${r.stdout}${r.stderr}';
   final List<String> lines = const LineSplitter()
       .convert(out)
@@ -117,8 +121,14 @@ _Run _run(String label, String exe, List<String> args, {String? summaryHint}) {
 _Run _dartTool(String label, String script, {String? summaryHint}) =>
     _run(label, 'dart', <String>['run', script], summaryHint: summaryHint);
 
+/// Encodings are pinned to UTF-8 here and in [_run] DELIBERATELY: without them
+/// `Process.runSync` decodes through the host's console code page, which on
+/// Windows mangles every non-ASCII character a tool emits — and a recorded
+/// summary or output digest that depends on the runner's locale is not
+/// evidence about the tool at all.
 String _capture(String exe, List<String> args) {
-  final ProcessResult r = Process.runSync(exe, args);
+  final ProcessResult r = Process.runSync(exe, args,
+      stdoutEncoding: utf8, stderrEncoding: utf8);
   return (r.stdout as String).trim();
 }
 
@@ -146,6 +156,7 @@ class _TreeFacts {
     required this.lockPackageCount,
     required this.unpinnedSources,
     required this.nonHostedSources,
+    required this.secretScanToolSha256,
     required this.rollbackModes,
     required this.rollbackModelFallbackMembers,
     required this.desktopSigningMarkers,
@@ -175,6 +186,11 @@ class _TreeFacts {
   /// Lock entries whose source is not `hosted` but IS reproducible (`sdk`).
   final List<String> nonHostedSources;
 
+  /// The scanner's OWN source digest. Stronger than digesting the pattern
+  /// table alone: it pins the patterns, the allowlist and the exemption logic
+  /// together, and it needs no subprocess, so `--check` stays cheap.
+  final String secretScanToolSha256;
+
   final List<String> rollbackModes;
   final List<String> rollbackModelFallbackMembers;
 
@@ -197,6 +213,7 @@ class _TreeFacts {
         'lock_package_count': lockPackageCount,
         'unpinned_sources': unpinnedSources,
         'non_hosted_sources': nonHostedSources,
+        'secret_scan_tool_sha256': secretScanToolSha256,
         'rollback_offered_modes': rollbackModes,
         'rollback_model_fallback_members': rollbackModelFallbackMembers,
         'desktop_signing_markers': desktopSigningMarkers,
@@ -287,6 +304,7 @@ _TreeFacts _collectTreeFacts() {
     lockPackageCount: lockPackages,
     unpinnedSources: unpinned,
     nonHostedSources: nonHosted,
+    secretScanToolSha256: _fileSha256(_secretScanTool),
     rollbackModes: modes,
     rollbackModelFallbackMembers: modelFallback,
     desktopSigningMarkers: signing,
@@ -697,10 +715,13 @@ void _emit(
       'together into tree_facts_sha256: the declared toolchain (both '
       'toolchain.lock.json and .fvmrc), the pin\'s bundles, commits, digest '
       'counts and the pin file\'s own SHA-256, the dependency lock\'s SHA-256 '
-      'with its unpinned-source verdict, the secret scan\'s pattern-set '
-      'digest, the rollback modes read from the pinned registry, and the '
+      'with its unpinned-source verdict, the secret SCANNER\'S OWN SOURCE '
+      'digest — which pins its patterns, allowlist and exemption logic in one '
+      'value — the rollback modes read from the pinned registry, and the '
       'client-integrity probe surface. Change any of those without '
-      'regenerating and CI fails.');
+      'regenerating and CI fails. The scan RESULT is not re-proved here: '
+      'gate-secret-scan re-runs the scan itself, beside this gate in the same '
+      'aggregate rather than inside it.');
   _block(b, '  ', 'deliberately_excludes',
       'The source revision, the generated_at stamp, and every run\'s exit '
       'code, summary and output digest. Those are properties of a RUN, not of '
