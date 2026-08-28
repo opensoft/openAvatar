@@ -319,11 +319,35 @@ _TreeFacts _collectTreeFacts() {
   );
 }
 
-/// Looks for ANY desktop code-signing material or configuration. The list is
-/// the search itself — it is recorded in the artifact so a reader knows exactly
-/// what "no signing evidence" was concluded from, and so the element flips to
-/// satisfied automatically the moment real material lands.
+/// Looks for desktop code-signing material or configuration. The search itself
+/// is recorded in the artifact, so a reader knows exactly what "no signing
+/// evidence" was concluded from, and so the element flips to satisfied the
+/// moment real material lands — no prose edit required.
+///
+/// THIS PROBE GATES RE-08, SO IT MUST NOT FIRE ON PROSE. An earlier version
+/// searched the CI workflow's raw text for `codesign`/`signtool`/`notarytool`,
+/// which a COMMENT or an `echo` would have satisfied — unblocking the one
+/// element whose whole job is to stay blocked until the trusted computing base
+/// actually exists. It now takes two structurally distinct kinds of evidence,
+/// neither of which prose can fake:
+///
+///   * a signing MATERIAL or CONFIG FILE that exists on disk; or
+///   * a workflow STEP that really invokes signing — a `uses:` naming a signing
+///     action, or a `run:` script in which a signing tool is the COMMAND being
+///     executed (first token of a command), never merely a word inside one.
+///
+/// The workflow is parsed as YAML rather than grepped, so comments are gone
+/// before the search begins; `echo "codesign …"` fails because the command is
+/// `echo`. Both negatives are planted in `gen_release_evidence_test.dart`.
+///
+/// The asymmetry is deliberate. A false positive here would let a release
+/// proceed with an unestablished confidentiality TCB; a false negative merely
+/// keeps RE-08 blocked until someone records real evidence. Only the first is
+/// dangerous, so the probe is conservative.
 List<String> _probeDesktopSigning() {
+  final List<String> found = <String>[];
+
+  // (a) Material or configuration present on disk.
   const List<String> candidates = <String>[
     'packages/app/linux/signing.cmake',
     'packages/app/windows/signing.props',
@@ -334,25 +358,116 @@ List<String> _probeDesktopSigning() {
     '.github/workflows/release.yaml',
     '.github/workflows/release.yml',
   ];
-  final List<String> found = <String>[];
   for (final String c in candidates) {
     if (File(c).existsSync() || Directory(c).existsSync()) found.add(c);
   }
-  // A signing STEP inside the existing CI workflow would also count.
-  final File ci = File('.github/workflows/ci.yaml');
-  if (ci.existsSync()) {
-    final String text = ci.readAsStringSync();
-    for (final String needle in <String>[
-      'codesign',
-      'signtool',
-      'notarytool',
-      'SIGNING_CERTIFICATE',
-    ]) {
-      if (text.contains(needle)) found.add('.github/workflows/ci.yaml:$needle');
-    }
-  }
+
+  // (b) A workflow step that actually invokes signing.
+  found.addAll(_signingStepsIn('.github/workflows/ci.yaml'));
+
   found.sort();
   return found;
+}
+
+/// Signing tools, matched as COMMANDS rather than as words.
+const List<String> _signingTools = <String>[
+  'codesign',
+  'signtool',
+  'notarytool',
+  'osslsigncode',
+  'jsign',
+  'productsign',
+];
+
+/// Signing actions, matched inside a step's `uses:`.
+const List<String> _signingActions = <String>[
+  'sign',
+  'notariz',
+  'codesign',
+];
+
+/// Returns a marker per workflow step that genuinely performs signing.
+///
+/// Parses the workflow as YAML — so every comment is discarded before the
+/// search — then inspects only `uses:` and `run:` values of real steps.
+List<String> _signingStepsIn(String workflowPath) {
+  final File f = File(workflowPath);
+  if (!f.existsSync()) return const <String>[];
+
+  final List<String> hits = <String>[];
+  final dynamic doc;
+  try {
+    doc = loadYaml(f.readAsStringSync());
+  } on Object {
+    // An unparseable workflow yields no signing evidence — the conservative
+    // direction, and the direction that keeps RE-08 blocked.
+    return const <String>[];
+  }
+  if (doc is! YamlMap) return const <String>[];
+
+  final dynamic jobs = doc['jobs'];
+  if (jobs is! YamlMap) return const <String>[];
+
+  for (final MapEntry<dynamic, dynamic> job in jobs.entries) {
+    final dynamic steps = job.value is YamlMap ? job.value['steps'] : null;
+    if (steps is! YamlList) continue;
+
+    for (final dynamic step in steps) {
+      if (step is! YamlMap) continue;
+
+      final dynamic uses = step['uses'];
+      if (uses is String) {
+        final String lower = uses.toLowerCase();
+        for (final String action in _signingActions) {
+          if (lower.contains(action)) {
+            hits.add('$workflowPath uses:$uses');
+            break;
+          }
+        }
+      }
+
+      final dynamic run = step['run'];
+      if (run is String) {
+        for (final String tool in _commandsIn(run)) {
+          if (_signingTools.contains(tool)) {
+            hits.add('$workflowPath run:$tool');
+          }
+        }
+      }
+    }
+  }
+  return hits;
+}
+
+/// The COMMAND NAMES a shell script actually executes: the first token of each
+/// command, where commands are separated by newlines, `&&`, `||`, `;` and `|`.
+/// Trailing `#` comments are stripped, and a leading `sudo` is stepped over so
+/// `sudo codesign …` still counts. `echo "codesign …"` yields `echo`, which is
+/// the whole point: a tool NAME inside an argument is not an invocation.
+Set<String> _commandsIn(String script) {
+  final Set<String> commands = <String>{};
+  for (final String rawLine in const LineSplitter().convert(script)) {
+    final int hash = rawLine.indexOf('#');
+    final String line = hash >= 0 ? rawLine.substring(0, hash) : rawLine;
+    for (final String part in line.split(RegExp(r'&&|\|\||;|\|'))) {
+      final List<String> words = part
+          .trim()
+          .split(RegExp(r'\s+'))
+          .where((String w) => w.isNotEmpty)
+          .toList();
+      var i = 0;
+      // Step over `sudo` and leading VAR=value assignments.
+      while (i < words.length &&
+          (words[i] == 'sudo' || RegExp(r'^\w+=').hasMatch(words[i]))) {
+        i++;
+      }
+      if (i >= words.length) continue;
+      // Reduce a path to its basename: `/usr/bin/codesign` -> `codesign`.
+      final String cmd = words[i].split('/').last;
+      if (cmd.isNotEmpty) commands.add(cmd);
+    }
+  }
+  return commands;
 }
 
 /// Looks for a web deployment target and any content-security-policy it would
@@ -381,6 +496,22 @@ List<String> _probeWebDeployment() {
 // ---------------------------------------------------------------------------
 
 void main(List<String> args) {
+  // Probe-only mode. RE-08 is the element that must not flip on prose, so its
+  // probes are drivable on their own — against a scratch tree carrying nothing
+  // but a workflow file — and `gen_release_evidence_test.dart` plants the
+  // comment-only and echo-only negatives against exactly this entry point.
+  // Deliberately ahead of the repository-root check: a probe fixture is not a
+  // repository.
+  if (args.contains('--probe-client-integrity')) {
+    final List<String> signing = _probeDesktopSigning();
+    final List<String> web = _probeWebDeployment();
+    stdout.writeln('desktop_signing_markers: ${signing.join(', ')}');
+    stdout.writeln('web_deployment_markers: ${web.join(', ')}');
+    stdout.writeln(
+        'client_integrity_blocked: ${signing.isEmpty && web.isEmpty}');
+    exit(0);
+  }
+
   if (!File(_pinPath).existsSync()) {
     stderr.writeln(
       'gen_release_evidence: FAIL — run from the repository root '
@@ -961,15 +1092,31 @@ void _emit(
   b.writeln('      web_deployment_markers_found: '
       '${_qList(facts.webDeploymentMarkers)}');
   _block(b, '      ', 'method',
-      'The generator probes the tree for signing material or configuration '
-      '(platform signing configs, a macOS Runner project, sign/notarize '
-      'scripts, a release workflow, or a codesign/signtool/notarytool/'
-      'SIGNING_CERTIFICATE step inside the existing ci.yaml) and for a web '
-      'deployment target with a servable CSP (a web/ entrypoint or a host '
-      'deployment descriptor). BOTH SETS ARE EMPTY. The probe list is recorded '
-      'here so a reader knows exactly what "no integrity evidence" was '
-      'concluded from, and so this element flips to satisfied automatically '
-      'the moment real material lands — no prose edit required.');
+      'Two structurally distinct kinds of evidence, neither of which prose can '
+      'fake. (1) SIGNING MATERIAL OR CONFIG PRESENT ON DISK: a platform signing '
+      'config, a macOS Runner project, a sign/notarize script, or a release '
+      'workflow. (2) A WORKFLOW STEP THAT REALLY INVOKES SIGNING: the CI '
+      'workflow is PARSED AS YAML — so comments are discarded before the '
+      'search begins — and only a step\'s `uses:` naming a signing action, or '
+      'a `run:` script in which a signing tool is the COMMAND BEING EXECUTED, '
+      'counts. `echo "codesign …"` does not, because the command is `echo`. '
+      'For the web half: a web/ entrypoint or a host deployment descriptor to '
+      'serve a CSP from. BOTH SETS ARE EMPTY.');
+  _block(b, '      ', 'why_it_is_conservative',
+      'An earlier version searched the workflow\'s RAW TEXT, which a comment '
+      'or an echo would have satisfied — unblocking the one element whose job '
+      'is to stay blocked until the trusted computing base exists. The '
+      'asymmetry justifies the strictness: a false positive here lets a '
+      'release proceed on an unestablished confidentiality TCB, while a false '
+      'negative merely keeps RE-08 blocked until someone records real '
+      'evidence. The comment-only, echo-only and step-name-only negatives are '
+      'planted in packages/avc_contracts/test/gen_release_evidence_test.dart, '
+      'alongside the invocations that must still register.');
+  _block(b, '      ', 'recorded_search',
+      'The probe list is recorded here so a reader knows exactly what "no '
+      'integrity evidence" was concluded from, and so this element flips to '
+      'satisfied automatically the moment real material lands — no prose edit '
+      'required.');
   b.writeln('    trusted_computing_base:');
   _block(b, '      ', 'scope',
       'The code the scenario names — enforcing disclosure and local media '
