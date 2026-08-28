@@ -22,6 +22,7 @@
 // Purity: pure Dart driver — file + subprocess I/O only, into the system temp
 // dir. The real worktree is never mutated.
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -84,10 +85,18 @@ void _write(Directory root, String relPath, String contents) {
   f.writeAsStringSync(contents);
 }
 
+/// `stdoutEncoding`/`stderrEncoding` are pinned to UTF-8 DELIBERATELY. Without
+/// them `Process.runSync` decodes through the host's console code page, and on
+/// the Windows CI leg that turns the tool's em-dash into mojibake — so a green
+/// scan reads as a failed assertion. Pinning the encoding makes the decode
+/// identical on all three legs and keeps the assertions about the tool's
+/// output rather than about the runner's locale.
 ProcessResult _scan(Directory root) => Process.runSync(
       'dart',
       <String>['run', _secretScanAbs],
       workingDirectory: root.path,
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
     );
 
 String _out(ProcessResult r) => '${r.stdout}${r.stderr}';
