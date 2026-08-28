@@ -32,7 +32,7 @@ release_ring: internal_live
 record_kind: pre_release_state
 generated_at: "2026-08-28T00:00:00Z"
 generator: packages/avc_contracts/tool/gen_release_evidence.dart
-tree_facts_sha256: "dfaedb85b3edb19ddfa55ecf4fe10f0979849884dfbc3239148e9ff79775fef7"
+tree_facts_sha256: "6e747020cc256541f4d70c29ed0d7e4258fdc7a302112ef12ffaf693b09ef91d"
 
 # ---------------------------------------------------------------------------
 # THE VERDICT. Read this before any element.
@@ -85,9 +85,9 @@ elements:
   - id: RE-01
     element: source_revision
     status: satisfied_by_run
-    commit: "a1c170de2df7c6955be19b4beff2eb5f4bd4db39"
+    commit: "54e8fd6d23a29c5e0dc4e139a5c4db31b1ab994e"
     branch: "feat/release-evidence"
-    committed_at: "2026-08-28T04:53:25-04:00"
+    committed_at: "2026-08-28T06:49:08-04:00"
     worktree_clean_at_generation: true
     worktree_clean_excludes: [release_evidence.yaml]
     commands:
@@ -271,7 +271,7 @@ elements:
     status: satisfied_by_run
     ring_element: RING-02
     scope: whole working tree (not only the shipped lib surface)
-    pattern_set_sha256: "f625dcd9361dcff2302c70686c1a85274b6b2834112ac5492fccfbaeab61dfa8"
+    pattern_set_sha256: "0e7baac3adf6b8ebccb8f8e5db52d59d2d27ae7facba0708b1d56ba230b2982d"
     patterns:
       - id: "openai-api-key"
         matches: >-
@@ -320,9 +320,9 @@ elements:
       - label: "secret_scan"
         command: "dart run packages/avc_contracts/tool/secret_scan.dart"
         exit_code: 0
-        output_sha256: "65e3e84884ee4ffe78532d7f64a971c5bd3bf27941f27396139e2a781f380ea8"
+        output_sha256: "01962684a91a01117618bc532e7a2a1246c862e6e61c8c54bc4de97bb0316afd"
         summary: >-
-          secret_scan: OK — 0 finding(s) across 438 scanned file(s) (13 key-shape
+          secret_scan: OK — 0 finding(s) across 439 scanned file(s) (13 key-shape
           patterns + credential-material extensions; 2 contract-declared bounded
           sentinel(s) exempted).
     exemptions: >-
@@ -350,13 +350,13 @@ elements:
     aggregate: "melos run ci"
     gates_in_aggregate: 9
     suites_reporting_all_tests_passed: 11
-    total_tests_passed: 540
-    per_suite_counts: [7, 8, 30, 27, 66, 154, 69, 138, 13, 4, 24]
+    total_tests_passed: 555
+    per_suite_counts: [7, 8, 30, 27, 66, 169, 69, 138, 13, 4, 24]
     verification:
       - label: "melos run ci"
         command: "dart run melos run ci"
         exit_code: 0
-        output_sha256: "8dc6feef49f3675e5f059c96898e83148a234299046b04da17c1ec8884236157"
+        output_sha256: "7b2ea7901a235d44cdfc62443b3e9ba0d737faf77c8cae7bc3eae98f1cdc5ff4"
         summary: >-
           SUCCESS
     note: >-
@@ -383,12 +383,27 @@ elements:
       desktop_signing_markers_found: []
       web_deployment_markers_found: []
       method: >-
-        The generator probes the tree for signing material or configuration
-        (platform signing configs, a macOS Runner project, sign/notarize
-        scripts, a release workflow, or a
-        codesign/signtool/notarytool/SIGNING_CERTIFICATE step inside the
-        existing ci.yaml) and for a web deployment target with a servable CSP (a
-        web/ entrypoint or a host deployment descriptor). BOTH SETS ARE EMPTY.
+        Two structurally distinct kinds of evidence, neither of which prose can
+        fake. (1) SIGNING MATERIAL OR CONFIG PRESENT ON DISK: a platform signing
+        config, a macOS Runner project, a sign/notarize script, or a release
+        workflow. (2) A WORKFLOW STEP THAT REALLY INVOKES SIGNING: the CI
+        workflow is PARSED AS YAML — so comments are discarded before the search
+        begins — and only a step's `uses:` naming a signing action, or a `run:`
+        script in which a signing tool is the COMMAND BEING EXECUTED, counts.
+        `echo "codesign …"` does not, because the command is `echo`. For the web
+        half: a web/ entrypoint or a host deployment descriptor to serve a CSP
+        from. BOTH SETS ARE EMPTY.
+      why_it_is_conservative: >-
+        An earlier version searched the workflow's RAW TEXT, which a comment or
+        an echo would have satisfied — unblocking the one element whose job is
+        to stay blocked until the trusted computing base exists. The asymmetry
+        justifies the strictness: a false positive here lets a release proceed
+        on an unestablished confidentiality TCB, while a false negative merely
+        keeps RE-08 blocked until someone records real evidence. The
+        comment-only, echo-only and step-name-only negatives are planted in
+        packages/avc_contracts/test/gen_release_evidence_test.dart, alongside
+        the invocations that must still register.
+      recorded_search: >-
         The probe list is recorded here so a reader knows exactly what "no
         integrity evidence" was concluded from, and so this element flips to
         satisfied automatically the moment real material lands — no prose edit
