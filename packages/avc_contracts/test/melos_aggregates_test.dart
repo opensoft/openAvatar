@@ -23,13 +23,34 @@ import 'dart:io';
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
-/// Resolves a repo-root-relative path across the CWDs `dart test` may use.
-File _repoFile(String relative) {
-  for (final String prefix in <String>['', '../../']) {
-    final File f = File('$prefix$relative');
-    if (f.existsSync()) return f;
+/// The workspace root, found by walking up from the CWD to the directory that
+/// carries `contract_pin.yaml`.
+///
+/// Anchoring on a ROOT MARKER rather than trying a list of relative prefixes is
+/// the point: `dart test` runs this from the repository root, while `melos
+/// exec` runs it from `packages/avc_contracts`, where a bare `pubspec.yaml`
+/// resolves to the PACKAGE's own pubspec — which has no `melos:` block at all.
+/// The first version of this helper did exactly that and passed standalone
+/// while failing inside the aggregate.
+Directory _repoRoot() {
+  Directory dir = Directory.current.absolute;
+  while (true) {
+    if (File('${dir.path}/contract_pin.yaml').existsSync()) return dir;
+    final Directory parent = dir.parent;
+    if (parent.path == dir.path) {
+      throw StateError(
+          'no contract_pin.yaml above ${Directory.current.path}');
+    }
+    dir = parent;
   }
-  throw StateError('could not resolve $relative from ${Directory.current}');
+}
+
+File _repoFile(String relative) {
+  final File f = File('${_repoRoot().path}/$relative');
+  if (!f.existsSync()) {
+    throw StateError('could not resolve $relative from ${_repoRoot().path}');
+  }
+  return f;
 }
 
 YamlMap _scriptsOf(String path, {required bool nested}) {
