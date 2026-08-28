@@ -32,7 +32,7 @@ release_ring: internal_live
 record_kind: pre_release_state
 generated_at: "2026-08-28T00:00:00Z"
 generator: packages/avc_contracts/tool/gen_release_evidence.dart
-tree_facts_sha256: "656e2bb44409f7446069ed4258412234a7ef8e31a8217e7f9ad7bde74cf22550"
+tree_facts_sha256: "a5096a0bfdce3fa5836b495be96008853ca0c0098aba8bda5c0f0469725627ff"
 
 # ---------------------------------------------------------------------------
 # THE VERDICT. Read this before any element.
@@ -63,10 +63,13 @@ freshness_check:
     together into tree_facts_sha256: the declared toolchain (both
     toolchain.lock.json and .fvmrc), the pin's bundles, commits, digest
     counts and the pin file's own SHA-256, the dependency lock's SHA-256
-    with its unpinned-source verdict, the secret scan's pattern-set digest,
+    with its unpinned-source verdict, the secret SCANNER'S OWN SOURCE digest
+    — which pins its patterns, allowlist and exemption logic in one value —
     the rollback modes read from the pinned registry, and the
     client-integrity probe surface. Change any of those without regenerating
-    and CI fails.
+    and CI fails. The scan RESULT is not re-proved here: gate-secret-scan
+    re-runs the scan itself, beside this gate in the same aggregate rather
+    than inside it.
   deliberately_excludes: >-
     The source revision, the generated_at stamp, and every run's exit code,
     summary and output digest. Those are properties of a RUN, not of the
@@ -82,9 +85,9 @@ elements:
   - id: RE-01
     element: source_revision
     status: satisfied_by_run
-    commit: "931a515069f320a4cdb4ab63cf8ac4c98063ae7f"
+    commit: "2db12e89a69ef1069293a0cb679482bd1132c2ea"
     branch: "feat/release-evidence"
-    committed_at: "2026-08-28T03:43:14-04:00"
+    committed_at: "2026-08-28T04:01:36-04:00"
     worktree_clean_at_generation: true
     worktree_clean_excludes: [release_evidence.yaml]
     commands:
@@ -353,7 +356,7 @@ elements:
       - label: "melos run ci"
         command: "dart run melos run ci"
         exit_code: 0
-        output_sha256: "2deeb7ff10f98fe3f1b011ad17dc454d961a2afd8ffcc21e21c477cbc7190f55"
+        output_sha256: "6e1ca4a75d58c4c53c3576adfbb6ed2692ddee141fb580c6f0c02e80adb4ff91"
         summary: >-
           SUCCESS
     note: >-
