@@ -152,17 +152,18 @@ _Run _run(String label, String exe, List<String> args, {String? summaryHint}) {
 _Run _dartTool(String label, String script, {String? summaryHint}) =>
     _run(label, 'dart', <String>['run', script], summaryHint: summaryHint);
 
-/// Encodings are pinned to UTF-8 here and in [_run] DELIBERATELY: without them
+/// Encodings are pinned to UTF-8 in [_run] DELIBERATELY: without that,
 /// `Process.runSync` decodes through the host's console code page, which on
 /// Windows mangles every non-ASCII character a tool emits — and a recorded
-/// summary or output digest that depends on the runner's locale is not
-/// evidence about the tool at all.
-String _capture(String exe, List<String> args) {
-  final ProcessResult r = Process.runSync(exe, args,
-      stdoutEncoding: utf8, stderrEncoding: utf8);
-  return (r.stdout as String).trim();
-}
-
+/// summary or output digest that depends on the runner's locale is not evidence
+/// about the tool at all.
+///
+/// [_run] is now the ONLY way this generator executes anything. The convenience
+/// wrapper that used to sit here returned a bare string, and every element that
+/// used it — the git commands behind RE-01, the toolchain probe behind RE-02 —
+/// ended up recording no exit code and no output digest while the header
+/// claimed all nine did. One capture path makes that claim true by
+/// construction rather than by discipline.
 String _fileSha256(String path) =>
     sha256.convert(File(path).readAsBytesSync()).toString();
 
@@ -654,6 +655,94 @@ String? _argValue(List<String> args, String name) {
 // --check
 // ---------------------------------------------------------------------------
 
+/// The four fields every recorded run must carry.
+const List<String> _requiredRunFields = <String>[
+  'command',
+  'exit_code',
+  'summary',
+  'output_sha256',
+];
+
+/// Fails the freshness gate when the artifact's own structural claim is false:
+/// every element must be evidenced as a RUN (`verification:` / `runs:`), a READ
+/// (`reads:`) or a PROBE (`probe:`), and every recorded run must carry all four
+/// of [_requiredRunFields].
+///
+/// This exists because the header asserted exactly this for a long time while
+/// RE-01, RE-05 and RE-09 carried no such fields at all — prose promising what
+/// the code did not do, which is the defect class this whole artifact is meant
+/// to make impossible.
+void _validateElementShape(dynamic doc) {
+  final List<String> problems = <String>[];
+
+  final dynamic elements = doc is YamlMap ? doc['elements'] : null;
+  if (elements is! YamlList || elements.isEmpty) {
+    stderr.writeln(
+      'gen_release_evidence --check: FAIL — $_artifactPath carries no '
+      '`elements:` list.',
+    );
+    exit(1);
+  }
+
+  for (final dynamic raw in elements) {
+    if (raw is! YamlMap) {
+      problems.add('an element is not a mapping');
+      continue;
+    }
+    final String id = '${raw['id'] ?? '(no id)'}';
+
+    for (final String field in <String>['id', 'element', 'status']) {
+      if (raw[field] == null) problems.add('$id: missing `$field`');
+    }
+
+    final List<dynamic> runs = <dynamic>[
+      for (final String key in <String>['verification', 'runs'])
+        if (raw[key] is YamlList) ...(raw[key] as YamlList),
+    ];
+
+    final bool hasReads = raw['reads'] is YamlList &&
+        (raw['reads'] as YamlList).isNotEmpty;
+    final bool hasProbe = raw['probe'] is YamlMap;
+
+    if (runs.isEmpty && !hasReads && !hasProbe) {
+      problems.add(
+          '$id: no `verification:`/`runs:`, no `reads:` and no `probe:` — the '
+          'header claims every element is a run, a read or a probe');
+    }
+
+    for (final dynamic run in runs) {
+      if (run is! YamlMap) {
+        problems.add('$id: a run entry is not a mapping');
+        continue;
+      }
+      for (final String field in _requiredRunFields) {
+        if (run[field] == null) {
+          problems.add('$id: run "${run['label'] ?? run['command']}" is '
+              'missing `$field`');
+        }
+      }
+    }
+
+    for (final dynamic read
+        in raw['reads'] is YamlList ? (raw['reads'] as YamlList) : const <dynamic>[]) {
+      if (read is! YamlMap || read['path'] == null || read['sha256'] == null) {
+        problems.add('$id: a `reads:` entry lacks `path` or `sha256`');
+      }
+    }
+  }
+
+  if (problems.isEmpty) return;
+
+  stderr.writeln(
+    'gen_release_evidence --check: FAIL — $_artifactPath does not have the '
+    'shape its own header claims:',
+  );
+  for (final String p in problems) {
+    stderr.writeln('  · $p');
+  }
+  exit(1);
+}
+
 void _runFreshnessCheck(_TreeFacts facts) {
   final File f = File(_artifactPath);
   if (!f.existsSync()) {
@@ -666,6 +755,13 @@ void _runFreshnessCheck(_TreeFacts facts) {
   }
 
   final dynamic doc = loadYaml(f.readAsStringSync());
+
+  // The header claims every element is a run, a read or a probe, and that every
+  // recorded run carries four fields. Enforce it here rather than trusting the
+  // generator to have kept its own promise — that promise was false for three
+  // elements until it was checked.
+  _validateElementShape(doc);
+
   final dynamic recorded = doc is YamlMap ? doc['tree_facts_sha256'] : null;
   final String expected = facts.digest;
 
@@ -708,7 +804,8 @@ void _runFreshnessCheck(_TreeFacts facts) {
 
   stdout.writeln(
     'gen_release_evidence --check: OK — $_artifactPath is fresh against this '
-    'tree (tree_facts_sha256 $expected; ${facts.pinnedFileCount} pinned file(s) '
+    'tree and every element is a run, a read or a probe with all required '
+    'fields (tree_facts_sha256 $expected; ${facts.pinnedFileCount} pinned file(s) '
     'across ${facts.bundles.length} bundle(s), ${facts.lockPackageCount} locked '
     'package(s), 0 unpinned source(s)).',
   );
@@ -722,16 +819,26 @@ void _write(_TreeFacts facts, String stamp) {
   stdout.writeln('gen_release_evidence: collecting release evidence …');
 
   // --- RE-01 source revision ----------------------------------------------
-  final String commit = _capture('git', <String>['rev-parse', 'HEAD']);
-  final String branch =
-      _capture('git', <String>['rev-parse', '--abbrev-ref', 'HEAD']);
-  final String committedAt =
-      _capture('git', <String>['show', '-s', '--format=%cI', 'HEAD']);
+  // Through the SAME capture path as every other element, so this element
+  // carries exit codes, summaries and output digests like the rest. It listed
+  // bare command strings before, which made the header's universal claim false
+  // for the very first element a reader meets.
+  final List<_Run> revisionRuns = <_Run>[
+    _run('git rev-parse HEAD', 'git', <String>['rev-parse', 'HEAD']),
+    _run('git rev-parse --abbrev-ref HEAD', 'git',
+        <String>['rev-parse', '--abbrev-ref', 'HEAD']),
+    _run('git show -s --format=%cI HEAD', 'git',
+        <String>['show', '-s', '--format=%cI', 'HEAD']),
+    _run('git status --porcelain', 'git', <String>['status', '--porcelain']),
+  ];
+  final String commit = revisionRuns[0].stdoutText.trim();
+  final String branch = revisionRuns[1].stdoutText.trim();
+  final String committedAt = revisionRuns[2].stdoutText.trim();
   // The artifact itself is excluded: it is BEING WRITTEN by this run, so it can
   // never be clean at the moment it is measured, and counting it would make the
   // field permanently false and therefore useless. Everything else counts.
   final List<String> dirty = const LineSplitter()
-      .convert(_capture('git', <String>['status', '--porcelain']))
+      .convert(revisionRuns[3].stdoutText)
       .where((String l) => l.trim().isNotEmpty)
       .where((String l) => !l.endsWith(' $_artifactPath'))
       .toList();
@@ -740,10 +847,11 @@ void _write(_TreeFacts facts, String stamp) {
   // --- RE-02 toolchain -----------------------------------------------------
   final _Run toolchainVerify = _dartTool('verify_toolchain',
       'packages/avc_contracts/tool/verify_toolchain.dart');
-  final String machineJson =
-      _capture('flutter', <String>['--version', '--machine']);
+  final _Run machineRun =
+      _run('flutter --version --machine', 'flutter',
+          <String>['--version', '--machine']);
   final Map<String, dynamic> machine =
-      jsonDecode(machineJson) as Map<String, dynamic>;
+      jsonDecode(machineRun.stdoutText.trim()) as Map<String, dynamic>;
 
   // --- RE-03 pin -----------------------------------------------------------
   final _Run verifyPin =
@@ -812,9 +920,9 @@ void _write(_TreeFacts facts, String stamp) {
   final int totalTests = counts.fold(0, (int a, int b) => a + b);
 
   final StringBuffer b = StringBuffer();
-  _emit(b, facts, stamp, commit, branch, committedAt, clean, toolchainVerify,
-      machine, verifyPin, conformance, secretScan, patternSetSha, patterns, ci,
-      counts, totalTests);
+  _emit(b, facts, stamp, revisionRuns, commit, branch, committedAt, clean,
+      toolchainVerify, machineRun, machine, verifyPin, conformance, secretScan,
+      patternSetSha, patterns, ci, counts, totalTests);
 
   File(_artifactPath).writeAsStringSync(b.toString());
 
@@ -866,11 +974,13 @@ void _emit(
   StringBuffer b,
   _TreeFacts facts,
   String stamp,
+  List<_Run> revisionRuns,
   String commit,
   String branch,
   String committedAt,
   bool clean,
   _Run toolchainVerify,
+  _Run machineRun,
   Map<String, dynamic> machine,
   _Run verifyPin,
   List<_Run> conformance,
@@ -898,9 +1008,20 @@ void _emit(
 # carry, standing beside contract_pin.yaml because it answers the same kind of
 # question: what exactly was released, and against what.
 #
-# EVERY ELEMENT BELOW IS A RUN OR A READ, NEVER A CLAIM. Each carries the
-# command that produced it, that command's exit code, its own verdict line
-# verbatim, and a SHA-256 of its captured output.
+# EVERY ELEMENT BELOW IS A RUN, A READ, OR A PROBE — NEVER A CLAIM, and the
+# shape says which:
+#   * `verification:` / `runs:` — executed commands. Each carries its command,
+#     its exit code, its own verdict line verbatim, and a SHA-256 of its
+#     captured output.
+#   * `reads:` — a committed file consulted rather than executed, carrying its
+#     path and that file's SHA-256.
+#   * `probe:` — an in-process search of the tree, carrying what was searched
+#     for and what was found (RE-08 only).
+# Every element carries at least one of the three, and
+# `gate-release-evidence-freshness` FAILS if any element does not, or if any
+# recorded run is missing one of its four fields. The claim is enforced rather
+# than promised: an earlier version of this header said all nine elements
+# carried a command and an exit code while three of them carried neither.
 #
 # THIS IS A PRE-RELEASE RECORD. It describes the revision named in RE-01 as it
 # stands today; it is NOT a release act. The release act re-runs the generator
@@ -994,11 +1115,10 @@ void _emit(
   b.writeln('    committed_at: ${_q(committedAt)}');
   b.writeln('    worktree_clean_at_generation: $clean');
   b.writeln('    worktree_clean_excludes: [release_evidence.yaml]');
-  b.writeln('    commands:');
-  b.writeln('      - "git rev-parse HEAD"');
-  b.writeln('      - "git rev-parse --abbrev-ref HEAD"');
-  b.writeln('      - "git show -s --format=%cI HEAD"');
-  b.writeln('      - "git status --porcelain"');
+  b.writeln('    verification:');
+  for (final _Run r in revisionRuns) {
+    _runBlock(b, '      ', r);
+  }
   _block(b, '    ', 'note',
       'This is the revision the evidence was GENERATED AGAINST — necessarily '
       'the commit BEFORE the one that carries this file, since no generated '
@@ -1020,7 +1140,6 @@ void _emit(
   b.writeln('      flutter_revision: ${_q(facts.declaredFlutterRevision)}');
   b.writeln('      fvmrc_flutter: ${_q(facts.fvmrcFlutter)}');
   b.writeln('    observed:');
-  b.writeln('      command: "flutter --version --machine"');
   b.writeln(
       '      frameworkVersion: ${_q('${machine['frameworkVersion']}')}');
   b.writeln('      dartSdkVersion: ${_q('${machine['dartSdkVersion']}')}');
@@ -1038,6 +1157,7 @@ void _emit(
       'with no web AA conformance claim). Generation ran on the linux leg\'s '
       'equivalent bench.');
   b.writeln('    verification:');
+  _runBlock(b, '      ', machineRun);
   _runBlock(b, '      ', toolchainVerify);
   _block(b, '    ', 'note',
       'verify_toolchain compares four independent surfaces — .fvmrc, '
@@ -1105,6 +1225,9 @@ void _emit(
   b.writeln('    element: dependency_lock');
   b.writeln(
       '    status: ${facts.unpinnedSources.isEmpty ? 'satisfied_by_run' : 'FAILED'}');
+  b.writeln('    reads:');
+  b.writeln('      - path: pubspec.lock');
+  b.writeln('        sha256: ${_q(facts.lockSha256)}');
   b.writeln('    lockfile: pubspec.lock');
   b.writeln('    lockfile_sha256: ${_q(facts.lockSha256)}');
   b.writeln('    locked_packages: ${facts.lockPackageCount}');
@@ -1312,11 +1435,14 @@ void _emit(
   b.writeln('    model_fallback_exists: false');
   b.writeln('    qualified_profiles_remaining: []');
   b.writeln('    abort_scope: media_plane_only');
+  b.writeln('    reads:');
+  b.writeln('      - path: ${_q(_fallbackModesAsset)}');
+  b.writeln('        sha256: ${_q(_fileSha256(_fallbackModesAsset))}');
   b.writeln('    verified_against: ${_q(_fallbackModesAsset)}');
   b.writeln('    registry_members: ${_qList(facts.rollbackModes)}');
   b.writeln(
       '    model_fallback_members_found: ${_qList(facts.rollbackModelFallbackMembers)}');
-  _block(b, '    ', 'verification',
+  _block(b, '    ', 'verification_method',
       'Machine-checked against the VENDORED digest-pinned fallback-modes '
       'registry rather than asserted: `text` and `human_handoff` are members '
       'of the closed set, and the closed set contains no member a reader could '
