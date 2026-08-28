@@ -32,7 +32,7 @@ release_ring: internal_live
 record_kind: pre_release_state
 generated_at: "2026-08-28T00:00:00Z"
 generator: packages/avc_contracts/tool/gen_release_evidence.dart
-tree_facts_sha256: "a5096a0bfdce3fa5836b495be96008853ca0c0098aba8bda5c0f0469725627ff"
+tree_facts_sha256: "dfaedb85b3edb19ddfa55ecf4fe10f0979849884dfbc3239148e9ff79775fef7"
 
 # ---------------------------------------------------------------------------
 # THE VERDICT. Read this before any element.
@@ -85,9 +85,9 @@ elements:
   - id: RE-01
     element: source_revision
     status: satisfied_by_run
-    commit: "2db12e89a69ef1069293a0cb679482bd1132c2ea"
+    commit: "a1c170de2df7c6955be19b4beff2eb5f4bd4db39"
     branch: "feat/release-evidence"
-    committed_at: "2026-08-28T04:01:36-04:00"
+    committed_at: "2026-08-28T04:53:25-04:00"
     worktree_clean_at_generation: true
     worktree_clean_excludes: [release_evidence.yaml]
     commands:
@@ -350,13 +350,13 @@ elements:
     aggregate: "melos run ci"
     gates_in_aggregate: 9
     suites_reporting_all_tests_passed: 11
-    total_tests_passed: 533
-    per_suite_counts: [7, 8, 30, 27, 66, 147, 69, 138, 13, 4, 24]
+    total_tests_passed: 540
+    per_suite_counts: [7, 8, 30, 27, 66, 154, 69, 138, 13, 4, 24]
     verification:
       - label: "melos run ci"
         command: "dart run melos run ci"
         exit_code: 0
-        output_sha256: "6e1ca4a75d58c4c53c3576adfbb6ed2692ddee141fb580c6f0c02e80adb4ff91"
+        output_sha256: "8dc6feef49f3675e5f059c96898e83148a234299046b04da17c1ec8884236157"
         summary: >-
           SUCCESS
     note: >-
