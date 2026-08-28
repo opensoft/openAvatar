@@ -73,6 +73,35 @@ const String _lockPath = 'pubspec.lock';
 const String _toolchainLockPath = 'toolchain.lock.json';
 const String _fvmrcPath = '.fvmrc';
 const String _secretScanTool = 'packages/avc_contracts/tool/secret_scan.dart';
+const String _pubspecPath = 'pubspec.yaml';
+
+/// The aggregate the release act runs: `ci` minus the freshness gate.
+const String _releaseAggregate = 'ci-release-evidence';
+
+/// The steps of [_releaseAggregate], read from the `melos:` block in the
+/// workspace-root pubspec — the block melos 8 ACTUALLY EXECUTES (`melos.yaml`
+/// is the declared human-facing mirror, and `melos_aggregates_test.dart` fails
+/// if the two disagree).
+///
+/// Read rather than hardcoded because a hardcoded count is a claim that rots:
+/// this element previously reported a flat `gates_in_aggregate: 9` while the
+/// aggregate had grown to run more than that, so the evidence understated the
+/// suite it was evidence OF.
+List<String> _releaseAggregateSteps() {
+  final File f = File(_pubspecPath);
+  if (!f.existsSync()) return const <String>[];
+  final dynamic doc = loadYaml(f.readAsStringSync());
+  if (doc is! YamlMap) return const <String>[];
+  final dynamic melos = doc['melos'];
+  if (melos is! YamlMap) return const <String>[];
+  final dynamic scripts = melos['scripts'];
+  if (scripts is! YamlMap) return const <String>[];
+  final dynamic script = scripts[_releaseAggregate];
+  if (script is! YamlMap) return const <String>[];
+  final dynamic steps = script['steps'];
+  if (steps is! YamlList) return const <String>[];
+  return steps.map((dynamic s) => '$s').toList(growable: false);
+}
 const String _fallbackModesAsset =
     'packages/avc_contracts/assets/contract-v1.7/contracts/avatar-client/'
     'registries/fallback-modes.registry.yaml';
@@ -159,6 +188,7 @@ class _TreeFacts {
     required this.unpinnedSources,
     required this.nonHostedSources,
     required this.secretScanToolSha256,
+    required this.releaseAggregateGates,
     required this.rollbackModes,
     required this.rollbackModelFallbackMembers,
     required this.desktopSigningMarkers,
@@ -187,6 +217,13 @@ class _TreeFacts {
 
   /// Lock entries whose source is not `hosted` but IS reproducible (`sdk`).
   final List<String> nonHostedSources;
+
+  /// The gate steps of the aggregate the release act runs, read from the
+  /// executed melos block. Under freshness protection because the ARTIFACT
+  /// reports this count: adding a gate to `ci` without regenerating would
+  /// otherwise leave the evidence describing a smaller suite than the one that
+  /// actually runs, which is the exact defect that put this field here.
+  final List<String> releaseAggregateGates;
 
   /// The scanner's OWN source digest. Stronger than digesting the pattern
   /// table alone: it pins the patterns, the allowlist and the exemption logic
@@ -223,6 +260,7 @@ class _TreeFacts {
         'unpinned_sources': unpinnedSources,
         'non_hosted_sources': nonHostedSources,
         'secret_scan_tool_sha256': secretScanToolSha256,
+        'release_aggregate_gates': releaseAggregateGates,
         'rollback_offered_modes': rollbackModes,
         'rollback_model_fallback_members': rollbackModelFallbackMembers,
         'desktop_signing_markers': desktopSigningMarkers,
@@ -314,6 +352,9 @@ _TreeFacts _collectTreeFacts() {
     unpinnedSources: unpinned,
     nonHostedSources: nonHosted,
     secretScanToolSha256: _fileSha256(_secretScanTool),
+    releaseAggregateGates: _releaseAggregateSteps()
+        .where((String s) => s.startsWith('gate-'))
+        .toList(growable: false),
     rollbackModes: modes,
     rollbackModelFallbackMembers: modelFallback,
     desktopSigningMarkers: signing,
@@ -866,8 +907,9 @@ void _emit(
       'counts and the pin file\'s own SHA-256, the dependency lock\'s SHA-256 '
       'with its unpinned-source verdict, the secret SCANNER\'S OWN SOURCE '
       'digest — which pins its patterns, allowlist and exemption logic in one '
-      'value — the rollback modes read from the pinned registry, and the '
-      'client-integrity probe surface. Change any of those without '
+      'value — the GATE MEMBERSHIP of the aggregate the release act runs, the '
+      'rollback modes read from the pinned registry, and the client-integrity '
+      'probe surface. Change any of those without '
       'regenerating and CI fails. The scan RESULT is not re-proved here: '
       'gate-secret-scan re-runs the scan itself, beside this gate in the same '
       'aggregate rather than inside it.');
@@ -1050,11 +1092,19 @@ void _emit(
       'instructs the content scan in as many words to permit those exact '
       'strings and flag everything else, and it deliberately grants no form to '
       'us_ssn or jwt_token, which therefore always fail closed. Exemption is '
-      'exact-string, never prefix. (2) Two basenames for data-as-use — the '
-      'scanner\'s own pattern table and boundary_check_test.dart, whose '
-      'rejected fixtures embed a synthetic provider credential precisely so '
-      'the gate can be shown to catch it. Both mirror determinism_guard.dart\'s '
-      'existing allowlist, file for file and reason for reason.');
+      'plain equality on the credential payload — never a substring or token '
+      'test, both of which were tried and both of which a padded or wrapped '
+      'sentinel could widen into. (2) TWO EXACT REPO-RELATIVE PATHS for '
+      'data-as-use: packages/avc_contracts/tool/secret_scan.dart, whose '
+      'pattern table is the literals themselves, and '
+      'packages/avc_contracts/test/boundary_check_test.dart, whose rejected '
+      'fixtures embed a synthetic provider credential precisely so the gate '
+      'can be shown to catch it. PATHS, not basenames: determinism_guard.dart '
+      'matches its own allowlist by basename because its entries are unique '
+      'across the three packages it scans, but this scan walks the whole tree, '
+      'where a basename rule would skip a secret in any file someone chose to '
+      'name boundary_check_test.dart. Naming a file must not be a way to get '
+      'it skipped.');
   _block(b, '    ', 'ring_note',
       'RING-02 requires a green scan across the extracted client repository '
       'AND the broker deployment. THIS ELEMENT IS THE CLIENT HALF ONLY. The '
@@ -1079,14 +1129,26 @@ void _emit(
       'test fails if it is ever anything other than `ci` minus that one gate, '
       'so a newly added gate cannot silently escape the release act. Humans '
       'and CI still run the full `ci`, freshness gate included.');
-  b.writeln('    gates_in_aggregate: 9');
+  final List<String> aggregateSteps = _releaseAggregateSteps();
+  final List<String> aggregateGates = facts.releaseAggregateGates;
+  b.writeln('    aggregate_steps: ${aggregateSteps.length}');
+  b.writeln('    gates_in_aggregate: ${aggregateGates.length}');
+  b.writeln('    gate_names: ${_qList(aggregateGates)}');
+  _block(b, '    ', 'gate_count_note',
+      'Both counts are READ from the `melos:` block in the workspace-root '
+      'pubspec at generation time — the block melos 8 actually executes — and '
+      'never hardcoded. This field previously reported a flat 9, inherited '
+      'from the suite\'s original nine-gate shape, while the aggregate had '
+      'grown past it; the evidence understated the suite it is evidence of. A '
+      'number that has to be remembered is a number that goes stale.');
   b.writeln('    suites_reporting_all_tests_passed: ${counts.length}');
   b.writeln('    total_tests_passed: $totalTests');
   b.writeln('    per_suite_counts: $counts');
   b.writeln('    verification:');
   _runBlock(b, '      ', ci);
   _block(b, '    ', 'note',
-      'The full offline nine-gate aggregate, end to end, on a Linux bench — so '
+      'The full offline gate aggregate (see gate_names above for the exact '
+      'membership at this revision), end to end, on a Linux bench — so '
       'the authoritative pixel goldens (gate iv) EXECUTED rather than '
       'self-skipping, and the eleven accessibility capabilities (gate v) ran '
       'in-process. Zero network calls. per_suite_counts are the `+N: All tests '
