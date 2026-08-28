@@ -197,6 +197,13 @@ class _TreeFacts {
   final List<String> desktopSigningMarkers;
   final List<String> webDeploymentMarkers;
 
+  /// Whether RE-08 client integrity blocks the release: neither surface has
+  /// any evidence behind it. THE SINGLE SOURCE OF THIS VERDICT — the artifact's
+  /// `verdict:` block, RE-08's own status, and the tool's success log all read
+  /// it from here, so the log cannot drift from what the file says.
+  bool get clientIntegrityBlocked =>
+      desktopSigningMarkers.isEmpty && webDeploymentMarkers.isEmpty;
+
   /// The canonical comparison form. `--check` compares THIS string, so adding a
   /// field to the class automatically extends the freshness check.
   Map<String, Object?> toMap() => <String, Object?>{
@@ -576,7 +583,9 @@ void _write(_TreeFacts facts, String stamp) {
   stdout.writeln(
     'gen_release_evidence: OK — wrote $_artifactPath at revision '
     '${commit.substring(0, 12)} (tree_facts_sha256 ${facts.digest}); '
-    'release gate verdict BLOCKED on RE-08 client integrity.',
+    '${facts.clientIntegrityBlocked ? 'release gate verdict BLOCKED on RE-08 '
+        'client integrity' : 'release gate verdict OPEN — all nine elements '
+        'satisfied'}.',
   );
 }
 
@@ -634,8 +643,7 @@ void _emit(
   List<int> counts,
   int totalTests,
 ) {
-  final bool integrityBlocked = facts.desktopSigningMarkers.isEmpty &&
-      facts.webDeploymentMarkers.isEmpty;
+  final bool integrityBlocked = facts.clientIntegrityBlocked;
 
   b.writeln('schema_version: 1');
   b.writeln('kind: avatar-client-release-evidence');
