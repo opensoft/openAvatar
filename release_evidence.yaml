@@ -32,7 +32,7 @@ release_ring: internal_live
 record_kind: pre_release_state
 generated_at: "2026-08-28T00:00:00Z"
 generator: packages/avc_contracts/tool/gen_release_evidence.dart
-tree_facts_sha256: "6e747020cc256541f4d70c29ed0d7e4258fdc7a302112ef12ffaf693b09ef91d"
+tree_facts_sha256: "2bcc6fa74318d120e37e1599662d7178b3bd2949f1ec1007ca6f3414f6b29053"
 
 # ---------------------------------------------------------------------------
 # THE VERDICT. Read this before any element.
@@ -85,9 +85,9 @@ elements:
   - id: RE-01
     element: source_revision
     status: satisfied_by_run
-    commit: "54e8fd6d23a29c5e0dc4e139a5c4db31b1ab994e"
+    commit: "818eb954e1896f8aefe45c22b18267e48ede8885"
     branch: "feat/release-evidence"
-    committed_at: "2026-08-28T06:49:08-04:00"
+    committed_at: "2026-08-28T07:28:13-04:00"
     worktree_clean_at_generation: true
     worktree_clean_excludes: [release_evidence.yaml]
     commands:
@@ -320,9 +320,9 @@ elements:
       - label: "secret_scan"
         command: "dart run packages/avc_contracts/tool/secret_scan.dart"
         exit_code: 0
-        output_sha256: "01962684a91a01117618bc532e7a2a1246c862e6e61c8c54bc4de97bb0316afd"
+        output_sha256: "adc642d5df44d1e9fb96b948ac65f8522ed73279f5e27c5e893a7180f64eeed4"
         summary: >-
-          secret_scan: OK — 0 finding(s) across 439 scanned file(s) (13 key-shape
+          secret_scan: OK — 0 finding(s) across 440 scanned file(s) (13 key-shape
           patterns + credential-material extensions; 2 contract-declared bounded
           sentinel(s) exempted).
     exemptions: >-
@@ -347,16 +347,28 @@ elements:
   - id: RE-07
     element: test_evidence
     status: satisfied_by_run
-    aggregate: "melos run ci"
+    aggregate: "melos run ci-release-evidence"
+    aggregate_note: >-
+      The `ci` aggregate MINUS `gate-release-evidence-freshness`, and minus
+      nothing else. That gate re-checks the COMMITTED artifact, which this run
+      is in the act of writing, so including it would have the evidence assert
+      its own freshness in the same breath as being generated — the first
+      write after any change to the tree-derived half recorded a RED RE-07 for
+      a suite that was in fact green. Every other gate and every test in `ci`
+      runs here, so this element reports the real verdict of the real suite in
+      a SINGLE pass. The step list is derived from `ci` and a test fails if it
+      is ever anything other than `ci` minus that one gate, so a newly added
+      gate cannot silently escape the release act. Humans and CI still run the
+      full `ci`, freshness gate included.
     gates_in_aggregate: 9
     suites_reporting_all_tests_passed: 11
-    total_tests_passed: 555
-    per_suite_counts: [7, 8, 30, 27, 66, 169, 69, 138, 13, 4, 24]
+    total_tests_passed: 564
+    per_suite_counts: [7, 8, 30, 27, 66, 178, 69, 138, 13, 4, 24]
     verification:
-      - label: "melos run ci"
-        command: "dart run melos run ci"
+      - label: "melos run ci-release-evidence"
+        command: "dart run melos run ci-release-evidence"
         exit_code: 0
-        output_sha256: "7b2ea7901a235d44cdfc62443b3e9ba0d737faf77c8cae7bc3eae98f1cdc5ff4"
+        output_sha256: "92b8fbd685baa869cac9f32f083ca34ce8961638240a28bbb96aeeadcc09564c"
         summary: >-
           SUCCESS
     note: >-
