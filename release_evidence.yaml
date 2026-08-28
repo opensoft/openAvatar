@@ -12,9 +12,20 @@ kind: avatar-client-release-evidence
 # carry, standing beside contract_pin.yaml because it answers the same kind of
 # question: what exactly was released, and against what.
 #
-# EVERY ELEMENT BELOW IS A RUN OR A READ, NEVER A CLAIM. Each carries the
-# command that produced it, that command's exit code, its own verdict line
-# verbatim, and a SHA-256 of its captured output.
+# EVERY ELEMENT BELOW IS A RUN, A READ, OR A PROBE — NEVER A CLAIM, and the
+# shape says which:
+#   * `verification:` / `runs:` — executed commands. Each carries its command,
+#     its exit code, its own verdict line verbatim, and a SHA-256 of its
+#     captured output.
+#   * `reads:` — a committed file consulted rather than executed, carrying its
+#     path and that file's SHA-256.
+#   * `probe:` — an in-process search of the tree, carrying what was searched
+#     for and what was found (RE-08 only).
+# Every element carries at least one of the three, and
+# `gate-release-evidence-freshness` FAILS if any element does not, or if any
+# recorded run is missing one of its four fields. The claim is enforced rather
+# than promised: an earlier version of this header said all nine elements
+# carried a command and an exit code while three of them carried neither.
 #
 # THIS IS A PRE-RELEASE RECORD. It describes the revision named in RE-01 as it
 # stands today; it is NOT a release act. The release act re-runs the generator
@@ -85,16 +96,36 @@ elements:
   - id: RE-01
     element: source_revision
     status: satisfied_by_run
-    commit: "000657a91c139cc604f1a9158f3ff24dbe72cd87"
+    commit: "b0e8834ae9388d3e29d937da914d56dc2cf05fc1"
     branch: "feat/release-evidence"
-    committed_at: "2026-08-28T13:40:41-04:00"
+    committed_at: "2026-08-28T14:18:57-04:00"
     worktree_clean_at_generation: true
     worktree_clean_excludes: [release_evidence.yaml]
-    commands:
-      - "git rev-parse HEAD"
-      - "git rev-parse --abbrev-ref HEAD"
-      - "git show -s --format=%cI HEAD"
-      - "git status --porcelain"
+    verification:
+      - label: "git rev-parse HEAD"
+        command: "git rev-parse HEAD"
+        exit_code: 0
+        output_sha256: "7b06799eb6efcfa31514df505bdbeaeae558eac422f451c686e729e5ae5530ec"
+        summary: >-
+          b0e8834ae9388d3e29d937da914d56dc2cf05fc1
+      - label: "git rev-parse --abbrev-ref HEAD"
+        command: "git rev-parse --abbrev-ref HEAD"
+        exit_code: 0
+        output_sha256: "d32fedef3381e7afb70766dad6a5351a3e1b4f656da92af06f42335c4efb615d"
+        summary: >-
+          feat/release-evidence
+      - label: "git show -s --format=%cI HEAD"
+        command: "git show -s --format=%cI HEAD"
+        exit_code: 0
+        output_sha256: "3fac033875bae2b81141bb86783dc57044571bb60bf1be674d57728e59de0a0a"
+        summary: >-
+          2026-08-28T14:18:57-04:00
+      - label: "git status --porcelain"
+        command: "git status --porcelain"
+        exit_code: 0
+        output_sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        summary: >-
+          (no output)
     note: >-
       This is the revision the evidence was GENERATED AGAINST — necessarily
       the commit BEFORE the one that carries this file, since no generated
@@ -114,7 +145,6 @@ elements:
       flutter_revision: "ad70ec4617166f1c38e5d2bfd388af71fda14f06"
       fvmrc_flutter: "3.44.4"
     observed:
-      command: "flutter --version --machine"
       frameworkVersion: "3.44.4"
       dartSdkVersion: "3.12.2"
       frameworkRevision: "ad70ec4617166f1c38e5d2bfd388af71fda14f06"
@@ -130,6 +160,12 @@ elements:
         with no web AA conformance claim). Generation ran on the linux leg's
         equivalent bench.
     verification:
+      - label: "flutter --version --machine"
+        command: "flutter --version --machine"
+        exit_code: 0
+        output_sha256: "b77fb8a90cc565151f1dd23be2021e303f0e08518a0cb7f1658bd65f8d56b93c"
+        summary: >-
+          }
       - label: "verify_toolchain"
         command: "dart run packages/avc_contracts/tool/verify_toolchain.dart"
         exit_code: 0
@@ -247,6 +283,9 @@ elements:
   - id: RE-05
     element: dependency_lock
     status: satisfied_by_run
+    reads:
+      - path: pubspec.lock
+        sha256: "81e1b4cfb039c072ebf45d005fb7d5cb785fe39e5dd37ffac5cce1fbd7cdba03"
     lockfile: pubspec.lock
     lockfile_sha256: "81e1b4cfb039c072ebf45d005fb7d5cb785fe39e5dd37ffac5cce1fbd7cdba03"
     locked_packages: 93
@@ -385,7 +424,7 @@ elements:
       - label: "melos run ci-release-evidence"
         command: "dart run melos run ci-release-evidence"
         exit_code: 0
-        output_sha256: "658cdbdd090eb9b2cf5d479e47c55af6023a78518747f7375d3d95227de5e9be"
+        output_sha256: "a699b382cad17ee397b09d4e2207c3e892eabe1c8621c0e1b2ff75d17352d3bf"
         summary: >-
           SUCCESS
     note: >-
@@ -491,10 +530,13 @@ elements:
     model_fallback_exists: false
     qualified_profiles_remaining: []
     abort_scope: media_plane_only
+    reads:
+      - path: "packages/avc_contracts/assets/contract-v1.7/contracts/avatar-client/registries/fallback-modes.registry.yaml"
+        sha256: "d3ba146d8d276d3894d29a035c8b73a1e612769cead5b57c4b1050288186f39d"
     verified_against: "packages/avc_contracts/assets/contract-v1.7/contracts/avatar-client/registries/fallback-modes.registry.yaml"
     registry_members: ["human_handoff", "none", "retry_later", "text", "upgrade_required"]
     model_fallback_members_found: []
-    verification: >-
+    verification_method: >-
       Machine-checked against the VENDORED digest-pinned fallback-modes
       registry rather than asserted: `text` and `human_handoff` are members of
       the closed set, and the closed set contains no member a reader could
