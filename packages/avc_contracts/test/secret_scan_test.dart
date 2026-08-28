@@ -4,12 +4,17 @@
 // Every case below plants a SYNTHETIC credential in an isolated scratch tree
 // and asserts the tool FAILS on it, then asserts the complements: that the
 // contract-declared bounded sentinels pass, that a `SENTINEL_`-shaped string
-// which is NOT a declared bounded form still fails, that a SUPERSTRING or a
-// PREFIXED form of a declared sentinel still fails (the exemption is
-// EXACT-TOKEN — a substring test would let a real credential through by
-// building it out of a sentinel), that a missing or empty sentinel contract
-// fails the scan CLOSED rather than opening it, and that the real repository
-// tree is clean.
+// which is NOT a declared bounded form still fails, that a SUPERSTRING, a
+// PREFIXED form, or a PADDED payload built around a declared sentinel still
+// fails, that a missing or empty sentinel contract fails the scan CLOSED
+// rather than opening it, and that the real repository tree is clean.
+//
+// THE EXEMPTION IS PLAIN EQUALITY ON THE CREDENTIAL PAYLOAD. Two weaker shapes
+// were tried and both were bypassable, so both have regression tests here: a
+// SUBSTRING test waves through anything containing a sentinel, and a TOKEN
+// search waves through a payload padded with characters no declared form
+// contains — `api_key: "SENTINEL_BEARER_000000000000=========="` is a
+// thirty-eight character credential that the token version exempted.
 //
 // One case per pattern, and a completeness test that asks the SCANNER which
 // patterns exist rather than restating the list — so an expression can never
@@ -180,7 +185,7 @@ void main() {
     });
   });
 
-  group('the exemption is exact-token and contract-driven', () {
+  group('the exemption is payload-equality and contract-driven', () {
     test('a contract-declared bounded sentinel PASSES', () {
       final Directory root = _newScratchTree();
       _write(root, 'fixtures/case.yaml',
@@ -191,6 +196,20 @@ void main() {
       expect(r.exitCode, 0, reason: _out(r));
       expect(_out(r), contains('secret_scan: OK'));
       expect(_out(r), contains('1 match(es) exempted'));
+    });
+
+    test('a declared form as a URL credential PAYLOAD stays exempt', () {
+      // `basic-auth-url` matches wider than the credential, so its group 1 is
+      // compared: the payload here IS a declared form, and a fixture showing a
+      // bounded sentinel in a URL is exactly what the contract permits.
+      final Directory root = _newScratchTree();
+      _write(root, 'fixtures/case.yaml',
+          'url: "https://user:SENTINEL_BEARER_${_body(12, '0')}@example.invalid"\n');
+
+      final ProcessResult r = _scan(root);
+
+      expect(r.exitCode, 0, reason: _out(r));
+      expect(_out(r), contains('secret_scan: OK'));
     });
 
     test('a SUPERSTRING of a declared bounded form is REJECTED', () {
@@ -221,6 +240,55 @@ void main() {
           reason: 'prepending to a sentinel must not exempt it either\n'
               '${_out(r)}');
       expect(_out(r), contains('assigned-opaque-secret'));
+    });
+
+    test('a PADDED payload whose token contains a declared form is REJECTED',
+        () {
+      // THE REGRESSION THAT MATTERS. An earlier fix compared TOKENS of the
+      // match rather than the credential payload, splitting on characters
+      // absent from the declared forms. `=` is absent from every form, so this
+      // 38-character payload split around its padding, yielded a run equal to
+      // `SENTINEL_BEARER_000000000000`, and was EXEMPTED — a real credential
+      // waved through by the mechanism meant to bound the exemption.
+      final Directory root = _newScratchTree();
+      _write(root, 'config/app.yaml',
+          'api_key: "SENTINEL_BEARER_${_body(12, '0')}${_body(10, '=')}"\n');
+
+      final ProcessResult r = _scan(root);
+
+      expect(r.exitCode, isNot(0),
+          reason: 'the PAYLOAD is the declared form plus ten "=" characters, '
+              'so it is not a declared form\n${_out(r)}');
+      expect(_out(r), contains('assigned-opaque-secret'));
+    });
+
+    test('a declared form padded with "/" and "+" is REJECTED', () {
+      // The same shape through the other characters the payload class allows
+      // but no sentinel contains.
+      final Directory root = _newScratchTree();
+      _write(root, 'config/app.yaml',
+          'client_secret: "SENTINEL_BEARER_${_body(12, '0')}${_body(6, '/')}'
+          '${_body(6, '+')}"\n');
+
+      final ProcessResult r = _scan(root);
+
+      expect(r.exitCode, isNot(0), reason: _out(r));
+      expect(_out(r), contains('assigned-opaque-secret'));
+    });
+
+    test('a key-shaped match merely CONTAINING a declared form is REJECTED',
+        () {
+      // Whole-match comparison for a narrow pattern: `openai-api-key` matches
+      // the credential itself, so the payload is `sk-SENTINEL_…`, not the
+      // sentinel it contains.
+      final Directory root = _newScratchTree();
+      _write(root, 'lib/planted.dart',
+          "const v = 'sk-SENTINEL_PROVKEY_${_body(10, '0')}';\n");
+
+      final ProcessResult r = _scan(root);
+
+      expect(r.exitCode, isNot(0), reason: _out(r));
+      expect(_out(r), contains('openai-api-key'));
     });
 
     test('a SENTINEL_-shaped string that is NOT a declared form is REJECTED',

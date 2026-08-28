@@ -40,12 +40,26 @@
 //     VENDORED, DIGEST-PINNED copy of that contract rather than hardcoding a
 //     prefix rule — the exemption set is content-addressed by `contract_pin.yaml`
 //     and re-verified by gate (ii), so widening it means moving a pinned digest.
-//     It is EXACT-TOKEN membership, never a substring or prefix test:
-//     `SENTINEL_`-shaped text that is not a declared bounded form is still a
-//     finding, and so is a SUPERSTRING of one — `SENTINEL_PROVKEY_0000000000`
-//     is exempt, `SENTINEL_PROVKEY_0000000000EXTRA` is not. A substring test
-//     would have let a real credential be waved through by appending to a
-//     sentinel, which is the opposite of bounding the exemption. The contract
+//     THE COMPARISON IS PLAIN EQUALITY ON THE CREDENTIAL PAYLOAD, and it took
+//     three attempts to get right, so the reasoning is recorded rather than
+//     rediscovered. A SUBSTRING test (`forms.any(matched.contains)`) exempts
+//     anything merely CONTAINING a sentinel — append to one and the credential
+//     is waved through.
+//     Replacing it with a TOKEN search was no better, and the counter-example
+//     is worth keeping: `api_key: "SENTINEL_BEARER_000000000000=========="`
+//     carries a THIRTY-EIGHT character credential payload, but `=` appears in
+//     no declared form, so the tokenizer split on it, found a run equal to
+//     `SENTINEL_BEARER_000000000000`, and exempted the whole line. Whether that
+//     construction was safe depended entirely on which characters the
+//     contract's forms happen to contain — the same padding trick fails against
+//     `azure-storage-key` only because `_` is absent from ITS character class.
+//     A security gate must not rest on that kind of accident.
+//     So: a match is exempt only when its PAYLOAD EQUALS a declared form
+//     exactly. `SENTINEL_PROVKEY_0000000000` is exempt;
+//     `SENTINEL_PROVKEY_0000000000EXTRA`, `LEADING_SENTINEL_PROVKEY_0000000000`,
+//     `sk-SENTINEL_PROVKEY_0000000000` and the padded payload above are all
+//     findings. See `_payloadOf` for which patterns capture the credential
+//     separately from the span they match. The contract
 //     is deliberate that `us_ssn` and `jwt_token` have NO permitted form, so
 //     those classes always fail closed; this scan adds no exemption for them.
 //     MISSING FILE FAILS CLOSED: if the vendored contract cannot be read, the
@@ -154,71 +168,25 @@ Set<String> _loadPermittedSentinels() {
     exit(2);
   }
 
-  // The tokenizer below derives its alphabet from these forms, and that
-  // guarantee holds only while no form carries whitespace: a form containing a
-  // space would put the space in the alphabet and let two adjacent tokens merge
-  // into one, which is exactly how a superstring could sneak back in. No
-  // declared form has whitespace today; if one ever does, fail rather than
-  // silently weaken the exemption.
-  final Iterable<String> spaced =
-      forms.where((String f) => RegExp(r'\s').hasMatch(f));
-  if (spaced.isNotEmpty) {
-    stderr.writeln(
-      'secret_scan: FAIL — bounded form(s) containing whitespace in '
-      '"$_sentinelsAsset": ${spaced.join(', ')}. The exemption tokenizer '
-      'derives its alphabet from the declared forms, and whitespace in a form '
-      'would let adjacent tokens merge — weakening exact-token matching into '
-      'something a superstring could satisfy. Refusing to run.',
-    );
-    exit(2);
-  }
   return forms;
 }
 
-/// Every character appearing in ANY declared bounded form. Token boundaries are
-/// the characters NOT in this set, so the alphabet comes from the contract
-/// rather than from a hardcoded guess — a new sentinel shape cannot fall
-/// outside the tokenizer without also changing the pinned digest.
-Set<int> _sentinelAlphabet(Set<String> forms) {
-  final Set<int> chars = <int>{};
-  for (final String f in forms) {
-    chars.addAll(f.codeUnits);
-  }
-  return chars;
-}
-
-/// Whether [matched] is exempt: it must contain a WHOLE TOKEN exactly equal to
-/// a declared bounded form.
+/// The credential PAYLOAD of a match — the span the exemption is judged on.
 ///
-/// THIS IS NOT A SUBSTRING TEST, AND THE DIFFERENCE IS THE WHOLE POINT. A
-/// substring test (`forms.any(matched.contains)`) exempts anything that merely
-/// CONTAINS a sentinel — so a real credential built by appending to one, or by
-/// prefixing one, would be waved through by the very mechanism meant to bound
-/// the exemption. Matching whole tokens instead means `SENTINEL_PROVKEY_0000000000`
-/// is exempt while `SENTINEL_PROVKEY_0000000000EXTRA` and
-/// `sk-SENTINEL_PROVKEY_0000000000` are findings, because neither yields a token
-/// equal to a declared form.
-///
-/// Tokens are needed rather than whole-match equality because a match usually
-/// carries scaffolding: `assigned-opaque-secret` matches `api_key: "<value>"`,
-/// so the declared form is a token inside the match, never the match itself.
-bool _isPermittedSentinel(
-  String matched,
-  Set<String> forms,
-  Set<int> alphabet,
-) {
-  final StringBuffer token = StringBuffer();
-  for (final int unit in matched.codeUnits) {
-    if (alphabet.contains(unit)) {
-      token.writeCharCode(unit);
-      continue;
-    }
-    if (token.isNotEmpty) {
-      if (forms.contains(token.toString())) return true;
-      token.clear();
-    }
+/// THE CONVENTION, and it is load-bearing: a pattern that matches a span WIDER
+/// than the credential captures the credential itself in GROUP 1; a pattern that
+/// anchors on the credential shape captures nothing, and the whole match IS the
+/// payload. Exactly three patterns are wide — `azure-storage-key` (it carries
+/// the `AccountKey=` prefix), `basic-auth-url` (scheme, user and the trailing
+/// `@`) and `assigned-opaque-secret` (the key name and the quotes) — and each
+/// declares group 1. Every other pattern matches the credential and nothing
+/// else, so for those the whole match is compared.
+String _payloadOf(Match m) {
+  if (m.groupCount >= 1) {
+    final String? group = m.group(1);
+    if (group != null) return group;
   }
-  return token.isNotEmpty && forms.contains(token.toString());
+  return m.group(0)!;
 }
 
 /// One named secret shape.
@@ -286,7 +254,8 @@ const List<_Pattern> _patterns = <_Pattern>[
   _Pattern(
     'azure-storage-key',
     'Azure storage connection string carrying an inline AccountKey',
-    r'AccountKey=[A-Za-z0-9+/=]{40,}',
+    // WIDE: carries the `AccountKey=` prefix, so the credential is group 1.
+    r'AccountKey=([A-Za-z0-9+/=]{40,})',
   ),
   _Pattern(
     'private-key-pem',
@@ -301,14 +270,16 @@ const List<_Pattern> _patterns = <_Pattern>[
   _Pattern(
     'basic-auth-url',
     'Credential embedded in a URL authority (scheme://user:secret@host)',
-    r'\b[a-z][a-z0-9+.-]*://[^\s/:@"]+:[^\s/:@"]{8,}@',
+    // WIDE: carries scheme, user and the trailing `@`; credential is group 1.
+    r'\b[a-z][a-z0-9+.-]*://[^\s/:@"]+:([^\s/:@"]{8,})@',
   ),
   _Pattern(
     'assigned-opaque-secret',
     'A secret-named key assigned a quoted 24+ character opaque literal '
         '(api_key, secret, password, token, client_secret, private_key)',
+        // WIDE: carries the key name and the quotes; credential is group 1.
     '(?:api[_-]?key|client[_-]?secret|private[_-]?key|password|passwd|secret|token)'
-        r'''\s*[:=]\s*["'][A-Za-z0-9+/_=-]{24,}["']''',
+        r'''\s*[:=]\s*["']([A-Za-z0-9+/_=-]{24,})["']''',
   ),
 ];
 
@@ -355,7 +326,6 @@ void main(List<String> args) {
   }
 
   final Set<String> permittedSentinels = _loadPermittedSentinels();
-  final Set<int> alphabet = _sentinelAlphabet(permittedSentinels);
 
   final List<_Finding> findings = <_Finding>[];
   var filesScanned = 0;
@@ -413,10 +383,11 @@ void main(List<String> args) {
 
         final String matched = m.group(0)!;
 
-        // Header note (1): EXACT-TOKEN membership in the pinned contract's
-        // declared bounded forms — never a substring test, so a value that
-        // merely CONTAINS a sentinel is still a finding.
-        if (_isPermittedSentinel(matched, permittedSentinels, alphabet)) {
+        // Header note (1): the PAYLOAD must EQUAL a declared bounded form.
+        // Plain equality on the credential span — not a substring test and not
+        // a token search, because both can be widened into by wrapping or
+        // padding a sentinel.
+        if (permittedSentinels.contains(_payloadOf(m))) {
           sentinelExemptions++;
           continue;
         }
