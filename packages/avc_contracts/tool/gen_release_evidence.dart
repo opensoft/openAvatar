@@ -829,18 +829,22 @@ void _write(_TreeFacts facts, String stamp) {
         <String>['rev-parse', '--abbrev-ref', 'HEAD']),
     _run('git show -s --format=%cI HEAD', 'git',
         <String>['show', '-s', '--format=%cI', 'HEAD']),
-    _run('git status --porcelain', 'git', <String>['status', '--porcelain']),
+    // The artifact is excluded IN THE COMMAND, not filtered out afterwards, so
+    // the recorded command is exactly the one that produced the recorded
+    // output. It is being written by this very run, so it can never be clean
+    // when measured — and with a post-hoc filter the recorded `git status`
+    // output flipped between consecutive generations depending on whether a
+    // previous run had already dirtied it, which made the record unstable for
+    // a reason that had nothing to do with the tree.
+    _run('git status --porcelain -- :!$_artifactPath', 'git',
+        <String>['status', '--porcelain', '--', ':!$_artifactPath']),
   ];
   final String commit = revisionRuns[0].stdoutText.trim();
   final String branch = revisionRuns[1].stdoutText.trim();
   final String committedAt = revisionRuns[2].stdoutText.trim();
-  // The artifact itself is excluded: it is BEING WRITTEN by this run, so it can
-  // never be clean at the moment it is measured, and counting it would make the
-  // field permanently false and therefore useless. Everything else counts.
   final List<String> dirty = const LineSplitter()
       .convert(revisionRuns[3].stdoutText)
       .where((String l) => l.trim().isNotEmpty)
-      .where((String l) => !l.endsWith(' $_artifactPath'))
       .toList();
   final bool clean = dirty.isEmpty;
 
