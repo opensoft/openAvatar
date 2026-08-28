@@ -177,19 +177,32 @@ void main() {
       expect(_out(r), contains('deploy/server.key'));
     });
 
-    test('the finding REDACTS the secret body rather than reprinting it', () {
+    test('the finding reproduces NOT ONE CHARACTER of the match', () {
+      // The payload is built from a marker character that appears nowhere else
+      // in the tool's output — not in the pattern ids, not in the planted path,
+      // not in the failure message — so "zero characters leaked" is a single
+      // exact assertion rather than a guess about which prefix survived.
       final Directory root = _newScratchTree();
-      final String planted = 'sk-${_body(32, 'Z')}';
+      final String planted = 'sk-${_body(32, 'Q')}';
       _write(root, 'lib/planted.dart', "const v = '$planted';\n");
 
       final ProcessResult r = _scan(root);
 
       expect(r.exitCode, isNot(0), reason: _out(r));
       expect(_out(r), contains('redacted'),
-          reason: 'the body is replaced by its length');
-      expect(_out(r), isNot(contains(planted)),
-          reason: 'a scanner that pastes the key into CI output has leaked it '
-              'again');
+          reason: 'the match is replaced by its length');
+      expect(_out(r), isNot(contains(planted)));
+      expect(_out(r), isNot(contains('Q')),
+          reason: 'NOT ONE character of the match may reach the log. An '
+              'earlier version kept the first eight — which for a key-name-'
+              'anchored pattern slid straight into the credential body, and '
+              'which even at best pasted eight characters of a live secret '
+              'into CI logs and into this repository own release evidence\n'
+              '${_out(r)}');
+      expect(_out(r), contains('openai-api-key'),
+          reason: 'the pattern id still says what fired');
+      expect(_out(r), contains('lib/planted.dart'),
+          reason: 'path:line still says where to look');
     });
   });
 

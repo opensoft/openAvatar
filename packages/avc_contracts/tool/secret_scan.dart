@@ -451,15 +451,22 @@ void main(List<String> args) {
   exit(1);
 }
 
-/// The excerpt never reproduces a live secret in the log: the issuer prefix is
-/// kept (it is what identifies the shape) and the body is replaced by its
-/// length. A scanner that pastes the key into CI output has leaked it again.
-String _redact(String match) {
-  if (match.length <= 8) {
-    return '<${match.length} chars>';
-  }
-  return '${match.substring(0, 8)}…<${match.length - 8} more chars redacted>';
-}
+/// The excerpt reproduces NOTHING of the match — only its length.
+///
+/// An earlier version kept the first eight characters "because the issuer
+/// prefix identifies the shape". That was wrong twice over. Those eight
+/// characters are not always prefix: for `assigned-opaque-secret` the match
+/// starts at the key NAME, so the window slid straight into the credential
+/// body; and even a true issuer prefix is eight characters of a live secret
+/// pasted into CI logs, build artifacts and this repository's own release
+/// evidence, all of which outlive the scan. A scanner that prints part of the
+/// key has leaked part of the key.
+///
+/// Nothing diagnostic is lost. The finding already carries the PATTERN ID,
+/// which says what shape fired, and `path:line`, which says exactly where to
+/// look. The length is kept because it is useful for telling a truncated
+/// paste from a whole credential, and it reveals nothing.
+String _redact(String match) => '<${match.length} chars redacted>';
 
 Iterable<File> _walk(Directory root) sync* {
   final List<Directory> queue = <Directory>[root];
