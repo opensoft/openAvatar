@@ -80,3 +80,9 @@ ABSENT means naked mode — today's defaults, warning-free. PRESENT-but-invalid
 means a fail-closed loud startup failure — nothing applied, no silent
 fallback. Normative layout:
 `specs/001-consume-profile-bundles/contracts/bundle-layout.md`.
+
+## License
+
+Opensoft's openAvatar source is released under the
+[Apache License, Version 2.0](LICENSE). Bundled third-party material
+retains its original terms. See [NOTICE](NOTICE) for the Roboto attribution.
